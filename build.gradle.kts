@@ -1,3 +1,5 @@
+import org.jetbrains.kotlin.allopen.gradle.AllOpenExtension
+
 plugins {
 	kotlin("jvm") version "2.2.21"
 	kotlin("plugin.spring") version "2.2.21"
@@ -44,6 +46,14 @@ subprojects {
 	plugins.withId("org.jetbrains.kotlin.jvm") {
 		kotlin {
 			jvmToolchain(javaVersion)
+		}
+	}
+
+	plugins.withId("org.jetbrains.kotlin.plugin.allopen") {
+		extensions.configure<AllOpenExtension> {
+			annotation("jakarta.persistence.Entity")
+			annotation("jakarta.persistence.MappedSuperclass")
+			annotation("jakarta.persistence.Embeddable")
 		}
 	}
 

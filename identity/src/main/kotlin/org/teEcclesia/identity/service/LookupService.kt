@@ -58,10 +58,11 @@ class LookupService(
             null
         }
         val targetRole = forRole ?: user?.role
+        val khademProfile = user?.khademProfile
 
         return when {
-            forRole == null && user?.role == UserRole.KHADEM && user.khademProfile != null -> {
-                fetchEducationalStagesForKhadem(user.khademProfile, lang, pageable)
+            forRole == null && user?.role == UserRole.KHADEM && khademProfile != null -> {
+                fetchEducationalStagesForKhadem(khademProfile, lang, pageable)
             }
             targetRole == UserRole.KHADEM || targetRole == UserRole.ADMIN || targetRole == UserRole.KAHEN -> {
                 fetchEducationalStages(pageable, lang, isKhademOnlyFilter = false)

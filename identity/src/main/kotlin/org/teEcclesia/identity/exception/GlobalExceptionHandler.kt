@@ -118,16 +118,24 @@ class GlobalExceptionHandler(
 
     @ExceptionHandler(ResponseStatusException::class)
     fun handleResponseStatusException(ex: ResponseStatusException): ResponseEntity<ErrorResponse> {
-        if (ex.statusCode == HttpStatus.PAYMENT_REQUIRED) {
+        val status = HttpStatus.resolve(ex.statusCode.value()) ?: HttpStatus.INTERNAL_SERVER_ERROR
+        if (status == HttpStatus.PAYMENT_REQUIRED) {
             val message = resolveMessage(ex.reason, "error.payment_required", "الدفع مطلوب للمتابعة")
-            val error = ErrorResponse(
-                message = message,
-                status = HttpStatus.PAYMENT_REQUIRED.value()
-            )
-            return ResponseEntity.status(HttpStatus.PAYMENT_REQUIRED).body(error)
+            return ResponseEntity.status(status).body(ErrorResponse(message, status.value()))
+        }
+        if (status.is4xxClientError) {
+            val message = resolveMessage(ex.reason, "error.bad_request", "طلب غير صالح")
+            return ResponseEntity.status(status).body(ErrorResponse(message, status.value()))
         }
 
         return handleGenericException(ex)
+    }
+
+    @ExceptionHandler(ConflictException::class)
+    fun handleConflict(ex: ConflictException): ResponseEntity<ErrorResponse> {
+        val message = resolveMessage(ex.message, "error.conflict", "تعارض في البيانات المدخلة")
+        val error = ErrorResponse(message, HttpStatus.CONFLICT.value())
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(error)
     }
 
     @ExceptionHandler(DuplicatePhoneException::class)
