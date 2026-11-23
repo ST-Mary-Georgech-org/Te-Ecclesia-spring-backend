@@ -114,6 +114,13 @@ interface UserProfileProjection {
     fun getDeaconsSchoolPaid(): Boolean?
     fun getDeaconsSchoolPaidAmount(): BigDecimal?
     fun getDeaconsSchoolStatus(): DeaconsSchoolStatus?
+
+    // Deacons School Attributes
+    fun getDeaconsSchoolLevelId(): Long?
+    fun getDeaconsSchoolLevelName(): String?
+    fun getDeaconsSchoolYearId(): Long?
+    fun getDeaconsSchoolYearName(): String?
+    fun getDeaconsYearsCounter(): Int?
 }
 
 interface UserSummaryProjection {

@@ -11,6 +11,7 @@ import org.teEcclesia.identity.service.AuthService
 import org.teEcclesia.identity.service.EmailService
 import org.teEcclesia.identity.service.UserService
 import org.teEcclesia.identity.service.LookupService
+import org.teEcclesia.identity.service.ManageLookupService
 import org.teEcclesia.identity.api.controller.SystemSettingController
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.teEcclesia.storage.service.ImageStorageService
@@ -28,6 +29,8 @@ import org.teEcclesia.identity.repository.EducationalStageRepository
 import org.teEcclesia.identity.repository.EducationalYearRepository
 import org.teEcclesia.identity.repository.RankRepository
 import org.teEcclesia.identity.repository.SystemSettingRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolYearRepository
 import org.teEcclesia.identity.repository.DeaconsSchoolRecordRepository
 import org.teEcclesia.identity.service.ParentProfileService
 import org.teEcclesia.identity.service.SystemSettingService
@@ -152,7 +155,9 @@ class IdentityTestApplication {
         authService: AuthService,
         userValidationHelper: UserValidationHelper,
         systemSettingService: SystemSettingService,
-        deaconsSchoolRecordRepository: DeaconsSchoolRecordRepository
+        deaconsSchoolRecordRepository: DeaconsSchoolRecordRepository,
+        deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository = mockk(relaxed = true),
+        deaconsSchoolYearRepository: DeaconsSchoolYearRepository = mockk(relaxed = true)
     ): UserService {
         return UserService(
             userRepository = userRepository,
@@ -171,7 +176,9 @@ class IdentityTestApplication {
             authService = authService,
             userValidationHelper = userValidationHelper,
             systemSettingService = systemSettingService,
-            deaconsSchoolRecordRepository = deaconsSchoolRecordRepository
+            deaconsSchoolRecordRepository = deaconsSchoolRecordRepository,
+            deaconsSchoolLevelRepository = deaconsSchoolLevelRepository,
+            deaconsSchoolYearRepository = deaconsSchoolYearRepository
         )
     }
 
@@ -181,13 +188,32 @@ class IdentityTestApplication {
         educationalStageRepository: EducationalStageRepository,
         educationalYearRepository: EducationalYearRepository,
         areaRepository: AreaRepository,
-        userRepository: UserRepository
+        userRepository: UserRepository,
+        deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository = mockk(relaxed = true),
+        deaconsSchoolYearRepository: DeaconsSchoolYearRepository = mockk(relaxed = true)
     ): LookupService {
         return LookupService(
             rankRepository = rankRepository,
             educationalStageRepository = educationalStageRepository,
             educationalYearRepository = educationalYearRepository,
             areaRepository = areaRepository,
+            userRepository = userRepository,
+            deaconsSchoolLevelRepository = deaconsSchoolLevelRepository,
+            deaconsSchoolYearRepository = deaconsSchoolYearRepository
+        )
+    }
+
+    @Bean
+    fun manageLookupService(
+        areaRepository: AreaRepository,
+        deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository,
+        deaconsSchoolYearRepository: DeaconsSchoolYearRepository,
+        userRepository: UserRepository
+    ): ManageLookupService {
+        return ManageLookupService(
+            areaRepository = areaRepository,
+            deaconsSchoolLevelRepository = deaconsSchoolLevelRepository,
+            deaconsSchoolYearRepository = deaconsSchoolYearRepository,
             userRepository = userRepository
         )
     }

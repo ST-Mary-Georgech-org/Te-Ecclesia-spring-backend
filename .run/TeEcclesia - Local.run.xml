@@ -1,0 +1,39 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="TeEcclesia - Local" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot" nameIsGenerated="true">
+    <envs>
+      <env name="DATABASE_PASSWORD" value="postgres" />
+      <env name="DATABASE_URL" value="jdbc:postgresql://localhost:5432/te-ecclesia" />
+      <env name="DATABASE_USERNAME" value="joseph" />
+
+      <env name="EMAIL_SERVICE_URL" value="https://te-ecclesia-email-service.vercel.app/api/v1/send-email" />
+
+      <env name="INTERNAL_API_BASE_URL" value="http://localhost:8080" />
+
+      <env name="JAVA_VERSION" value="17" />
+      <env name="JWT_SECRET" value="MzU3NjM4NzkyRjQyM0Y0NTI4NDgyQjRCNjI1MDY1NTM2ODU2NkQ1OTcxMzM3NDM2Nzc=" />
+
+      <env name="MAIL_PASSWORD" value="yxzc yoms qopz rcwy" />
+      <env name="MAIL_USERNAME" value="st.marygeorgech@gmail.com" />
+
+      <env name="PROFILE_IMAGE_DIRECTORY" value="profile" />
+      <env name="STORAGE_TEECCLESIA_BUCKET" value="te-ecclesia" />
+      <env name="STORAGE_TEECCLESIA_CDN_ENDPOINT" value="https://te-ecclesia.me/te-ecclesia" />
+      <env name="STORAGE_TEECCLESIA_ENDPOINT" value="https://f681f32ef4ed82e537f956fa1daf81e0.r2.cloudflarestorage.com/te-ecclesia" />
+      <env name="STORAGE_TEECCLESIA_KEY" value="8002bcdb24187aee1af2c2dea694f377" />
+      <env name="STORAGE_TEECCLESIA_SECRET" value="6ac4707c394400f63fc495a8e415e4cc7863e4c14510435d9e438efcf9dbeec0" />
+
+      <env name="TEECCLESIA_HMAC_SECRET_KEY" value="f53574307a95b0d6fde2727e588d99c2f99a10f05b63d2d9e07de5b4381a744d" />
+
+      <env name="WHATSAPP_ACCESS_TOKEN" value="EAAWBK2NOrPYBRzJS5BJxgI9gkfeBSxJfPrmlQV675RwI8cYaNXS5oWkIbNL417Xb5sGzY7SLfYr15S9eVzLnHQifEMta1DS4TlYeq0iRxZC5fACas0F3Wcw4sE3hof4YC5otJ0C6USapS3fpv8fgsWP6a9I1NFc5bsFXdLDt3q6ZARZA13KTJF3S1uSIwZDZD" />
+      <env name="WHATSAPP_APP_SECRET" value="29c9377745372b0803907e8b992b502b" />
+      <env name="WHATSAPP_BUSINESS_NUMBER" value="1259476707241158" />
+      <env name="WHATSAPP_BUSINESS_PHONE" value="1227757622" />
+      <env name="WHATSAPP_WEBHOOK_VERIFY_TOKEN" value="TEECCLESIA_VERY_VERY_SECRIT_KEY" />
+    </envs>
+    <module name="TeEcclesia.app.main" />
+    <option name="SPRING_BOOT_MAIN_CLASS" value="org.teEcclesia.app.TeEcclesiaApplication" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

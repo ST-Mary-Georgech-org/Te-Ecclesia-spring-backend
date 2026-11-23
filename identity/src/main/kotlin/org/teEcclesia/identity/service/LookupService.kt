@@ -21,8 +21,27 @@ class LookupService(
     private val educationalStageRepository: EducationalStageRepository,
     private val educationalYearRepository: EducationalYearRepository,
     private val areaRepository: AreaRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository,
+    private val deaconsSchoolYearRepository: DeaconsSchoolYearRepository
 ) {
+    fun getDeaconsSchoolLevels(query: String?, pageable: Pageable): Page<LookupResponse> {
+        val page = if (!query.isNullOrBlank()) {
+            deaconsSchoolLevelRepository.searchLevels(query.trim(), pageable)
+        } else {
+            deaconsSchoolLevelRepository.findAll(pageable)
+        }
+        return page.map { LookupResponse(it.id, it.name, whatsAppLink = null) }
+    }
+
+    fun getDeaconsSchoolYears(query: String?, pageable: Pageable): Page<LookupResponse> {
+        val page = if (!query.isNullOrBlank()) {
+            deaconsSchoolYearRepository.searchYears(query.trim(), pageable)
+        } else {
+            deaconsSchoolYearRepository.findAll(pageable)
+        }
+        return page.map { LookupResponse(it.id, it.name, whatsAppLink = null) }
+    }
     fun getRanks(lang: String, pageable: Pageable): Page<LookupResponse> = rankRepository.findAll(pageable).map {
         LookupResponse(it.id, if (lang.startsWith("en", ignoreCase = true)) it.nameEn else it.nameAr, whatsAppLink = null)
     }

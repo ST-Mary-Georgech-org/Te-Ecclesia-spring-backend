@@ -53,9 +53,23 @@ class UserController(
         @RequestParam(required = false) yearId: Long?,
         @RequestParam(required = false) role: UserRole?,
         @RequestParam(required = false) search: String?,
+        @RequestParam(required = false) deaconsSchoolLevelId: Long?,
+        @RequestParam(required = false) deaconsSchoolYearId: Long?,
         pageable: Pageable
     ): ResponseEntity<Page<ProfileResponse>> {
-        return ResponseEntity.ok(userService.getUsersByStatus(callerId, status, stageId, yearId, role, search, pageable))
+        return ResponseEntity.ok(
+            userService.getUsersByStatus(
+                callerId,
+                status,
+                stageId,
+                yearId,
+                role,
+                search,
+                pageable,
+                deaconsSchoolLevelId,
+                deaconsSchoolYearId
+            )
+        )
     }
 
     @GetMapping("/{userId}")

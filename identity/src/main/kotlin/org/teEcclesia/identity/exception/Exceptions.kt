@@ -59,3 +59,11 @@ class AccountDeletedException(
 class IncorrectPasswordException(
     message: String = "error.auth.incorrect_password"
 ) : RuntimeException(message)
+
+class DeaconsLevelHasAssignedUsersException(
+    message: String = "error.deacons_level_has_assigned_users"
+) : RuntimeException(message)
+
+class DeaconsYearHasAssignedUsersException(
+    message: String = "error.deacons_year_has_assigned_users"
+) : RuntimeException(message)

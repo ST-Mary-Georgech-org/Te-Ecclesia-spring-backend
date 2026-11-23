@@ -50,6 +50,8 @@ import org.teEcclesia.identity.utils.formatPhone
 import org.teEcclesia.identity.entity.DeaconsSchoolRecord
 import org.teEcclesia.identity.entity.enums.DeaconsSchoolStatus
 import org.teEcclesia.identity.repository.DeaconsSchoolRecordRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolYearRepository
 import org.teEcclesia.identity.api.dto.response.DeaconsSchoolRecordResponse
 import org.teEcclesia.identity.api.dto.response.orEmpty
 import org.teEcclesia.identity.api.dto.response.toResponse
@@ -72,6 +74,8 @@ class UserService(
     private val userValidationHelper: UserValidationHelper,
     private val systemSettingService: SystemSettingService,
     private val deaconsSchoolRecordRepository: DeaconsSchoolRecordRepository,
+    private val deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository,
+    private val deaconsSchoolYearRepository: DeaconsSchoolYearRepository,
     @param:Value("\${storage.teEcclesia.cdn-endpoint}") private val cdnEndpoint: String,
     @param:Value("\${identity.resources.profile-image-directory}") private val profileImageDirectory: String,
     @param:Value("\${identity.resources.documents-directory}") private val documentsDirectory: String
@@ -243,7 +247,17 @@ class UserService(
     }
 
     @Transactional(readOnly = true)
-    fun getUsersByStatus(callerId: UUID, status: UserStatus, stageId: Long?, yearId: Long?, role: UserRole?, search: String?, pageable: Pageable): Page<ProfileResponse> {
+    fun getUsersByStatus(
+        callerId: UUID,
+        status: UserStatus,
+        stageId: Long?,
+        yearId: Long?,
+        role: UserRole?,
+        search: String?,
+        pageable: Pageable,
+        deaconsSchoolLevelId: Long? = null,
+        deaconsSchoolYearId: Long? = null
+    ): Page<ProfileResponse> {
         val caller = findProfileById(callerId)
         var stageIdsToQuery: Collection<Long>? = if (stageId != null) listOf(stageId) else null
         var yearIdsToQuery: Collection<Long>? = if (yearId != null) listOf(yearId) else null
@@ -291,6 +305,8 @@ class UserService(
             status = status,
             stageIds = stageIdsToQuery,
             yearIds = yearIdsToQuery,
+            deaconsSchoolLevelId = deaconsSchoolLevelId,
+            deaconsSchoolYearId = deaconsSchoolYearId,
             role = role,
             search = search,
             pageable = pageable
@@ -494,6 +510,32 @@ class UserService(
             identityDocumentImageUrl = finalDocumentUrl,
             ordinationProfile = user.ordinationProfile?.copy(certificateImageUrl = finalCertificateUrl)
         )
+
+        if (caller.role == UserRole.ADMIN) {
+            val targetLevel = if (request.deleteDeaconsSchoolLevel == true) {
+                null
+            } else if (request.deaconsSchoolLevelId != null) {
+                deaconsSchoolLevelRepository.getReferenceById(request.deaconsSchoolLevelId)
+            } else {
+                user.deaconsSchoolLevel
+            }
+
+            val targetYear = if (request.deleteDeaconsSchoolYear == true) {
+                null
+            } else if (request.deaconsSchoolYearId != null) {
+                deaconsSchoolYearRepository.getReferenceById(request.deaconsSchoolYearId)
+            } else {
+                user.deaconsSchoolYear
+            }
+
+            val targetCounter = request.deaconsYearsCounter ?: user.deaconsYearsCounter
+
+            user = user.copy(
+                deaconsSchoolLevel = targetLevel,
+                deaconsSchoolYear = targetYear,
+                deaconsYearsCounter = targetCounter
+            )
+        }
         
         val code = request.customCode ?: user.code ?: userCodeGenerator.generateCode(user)
         
