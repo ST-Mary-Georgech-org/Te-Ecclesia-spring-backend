@@ -10,7 +10,6 @@ import org.teEcclesia.events.publisher.TeEcclesiaEventPublisher
 import org.teEcclesia.identity.api.dto.request.AdminSendNotificationRequest
 import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.enums.UserStatus
-import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.UserRepository
 import java.util.UUID
 
@@ -27,28 +26,9 @@ class AdminNotificationServiceTest {
     }
 
     @Test
-    fun `sendNotification throws UnauthorizedException when caller is not admin`() {
-        val callerId = UUID.randomUUID()
-        every { userRepository.findRoleById(callerId) } returns UserRole.KHADEM
-
-        val request = AdminSendNotificationRequest(
-            title = "Test",
-            body = "Hello",
-            userIds = listOf(UUID.randomUUID())
-        )
-
-        assertThrows<UnauthorizedException> {
-            service.sendNotification(callerId, request)
-        }
-    }
-
-    @Test
     fun `sendNotification publishes event for specific userIds`() {
-        val callerId = UUID.randomUUID()
         val targetId1 = UUID.randomUUID()
         val targetId2 = UUID.randomUUID()
-
-        every { userRepository.findRoleById(callerId) } returns UserRole.ADMIN
 
         val request = AdminSendNotificationRequest(
             title = "Title",
@@ -60,7 +40,7 @@ class AdminNotificationServiceTest {
         val slot = slot<UserNotificationsEvent>()
         every { eventPublisher.publish(capture(slot)) } just Runs
 
-        val response = service.sendNotification(callerId, request)
+        val response = service.sendNotification(request)
 
         assertThat(response.recipientCount).isEqualTo(2)
         assertThat(slot.captured.notifications).hasSize(2)
@@ -71,10 +51,8 @@ class AdminNotificationServiceTest {
 
     @Test
     fun `sendNotification queries target users when target group is specified`() {
-        val callerId = UUID.randomUUID()
         val targetId1 = UUID.randomUUID()
 
-        every { userRepository.findRoleById(callerId) } returns UserRole.ADMIN
         every {
             userRepository.findTargetUserIds(
                 status = UserStatus.APPROVED,
@@ -93,7 +71,7 @@ class AdminNotificationServiceTest {
         val slot = slot<UserNotificationsEvent>()
         every { eventPublisher.publish(capture(slot)) } just Runs
 
-        val response = service.sendNotification(callerId, request)
+        val response = service.sendNotification(request)
 
         assertThat(response.recipientCount).isEqualTo(1)
         assertThat(slot.captured.notifications[0].userId).isEqualTo(targetId1)
@@ -101,10 +79,8 @@ class AdminNotificationServiceTest {
 
     @Test
     fun `sendNotification resets stageId when role does not support educational stages`() {
-        val callerId = UUID.randomUUID()
         val targetId1 = UUID.randomUUID()
 
-        every { userRepository.findRoleById(callerId) } returns UserRole.ADMIN
         every {
             userRepository.findTargetUserIds(
                 status = UserStatus.APPROVED,
@@ -123,7 +99,7 @@ class AdminNotificationServiceTest {
         val slot = slot<UserNotificationsEvent>()
         every { eventPublisher.publish(capture(slot)) } just Runs
 
-        val response = service.sendNotification(callerId, request)
+        val response = service.sendNotification(request)
 
         assertThat(response.recipientCount).isEqualTo(1)
         assertThat(slot.captured.notifications[0].userId).isEqualTo(targetId1)
@@ -131,9 +107,6 @@ class AdminNotificationServiceTest {
 
     @Test
     fun `sendNotification throws IllegalArgumentException when no recipients found`() {
-        val callerId = UUID.randomUUID()
-
-        every { userRepository.findRoleById(callerId) } returns UserRole.ADMIN
         every {
             userRepository.findTargetUserIds(any(), any(), any())
         } returns emptyList()
@@ -145,7 +118,7 @@ class AdminNotificationServiceTest {
         )
 
         assertThrows<IllegalArgumentException> {
-            service.sendNotification(callerId, request)
+            service.sendNotification(request)
         }
     }
 }

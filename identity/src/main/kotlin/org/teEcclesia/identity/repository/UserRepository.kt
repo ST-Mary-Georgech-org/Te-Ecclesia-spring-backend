@@ -655,6 +655,7 @@ interface UserRepository : JpaRepository<User, UUID> {
             SELECT 
                 u.id as id,
                 u.status as status,
+                u.role as role,
                 u.national_id as nationalId,
                 CONCAT(u.first_name, ' ', u.second_name, ' ', u.third_name, ' ', u.last_name) as fullName,
                 u.password_hash as passwordHash

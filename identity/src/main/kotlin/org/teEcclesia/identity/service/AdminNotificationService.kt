@@ -11,7 +11,6 @@ import org.teEcclesia.identity.api.dto.request.AdminSendNotificationRequest
 import org.teEcclesia.identity.api.dto.response.AdminSendNotificationResponse
 import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.enums.UserStatus
-import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.UserRepository
 import java.util.UUID
 
@@ -22,14 +21,8 @@ class AdminNotificationService(
 ) {
     @Transactional(readOnly = true)
     fun sendNotification(
-        callerId: UUID,
         request: AdminSendNotificationRequest
     ): AdminSendNotificationResponse {
-        val callerRole = userRepository.findRoleById(callerId)
-        if (callerRole != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.admin_only")
-        }
-
         val effectiveStageId = if (request.role != null && request.role != UserRole.KHADEM && request.role != UserRole.MAKHDOOM) {
             null
         } else {

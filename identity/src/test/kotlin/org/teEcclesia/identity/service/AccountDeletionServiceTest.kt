@@ -19,7 +19,6 @@ import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.enums.UserStatus
 import org.teEcclesia.identity.exception.IncorrectPasswordException
 import org.teEcclesia.identity.exception.InvalidCredentialsException
-import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.AccountDeletionRequestRepository
 import org.teEcclesia.identity.repository.RefreshTokenRepository
 import org.teEcclesia.identity.repository.UserRepository
@@ -109,7 +108,8 @@ class AccountDeletionServiceTest {
         nationalId: String = "29001010101010",
         fullName: String = "Mina George",
         passwordHash: String = "hashed_pw",
-        status: UserStatus = UserStatus.APPROVED
+        status: UserStatus = UserStatus.APPROVED,
+        role: UserRole = UserRole.MAKHDOOM
     ): DeletedUserCheckProjection {
         val proj = mockk<DeletedUserCheckProjection>()
         every { proj.getId() } returns userId
@@ -117,6 +117,7 @@ class AccountDeletionServiceTest {
         every { proj.getFullName() } returns fullName
         every { proj.getPasswordHash() } returns passwordHash
         every { proj.getStatus() } returns status
+        every { proj.getRole() } returns role
         return proj
     }
 
@@ -208,7 +209,7 @@ class AccountDeletionServiceTest {
         every { passwordEncoder.matches("correct_pw", any()) } returns true
         every { userRepository.restoreUser(userId) } just Runs
         every { accountDeletionRequestRepository.deleteByUserId(userId) } returns 1
-        every { jwtUtil.generateAccessToken(userId) } returns "access-token-123"
+        every { jwtUtil.generateAccessToken(userId, listOf(UserRole.MAKHDOOM.name)) } returns "access-token-123"
         every { jwtUtil.generateRefreshToken(userId) } returns "refresh-token-123"
         every { userRepository.getReferenceById(userId) } returns userRef
         every { refreshTokenRepository.save(any()) } returnsArgument 0
@@ -229,18 +230,7 @@ class AccountDeletionServiceTest {
     }
 
     @Test
-    fun `getDeletionRequests throws UnauthorizedException for non-admin`() {
-        val callerId = UUID.randomUUID()
-        every { userRepository.findRoleById(callerId) } returns UserRole.KHADEM
-
-        assertThrows<UnauthorizedException> {
-            service.getDeletionRequests(callerId, PageRequest.of(0, 10))
-        }
-    }
-
-    @Test
     fun `getDeletionRequests returns paged deletion requests for admin`() {
-        val adminId = UUID.randomUUID()
         val userId = UUID.randomUUID()
         val requestId = UUID.randomUUID()
         val proj = mockDeletionRequestProjection(
@@ -250,10 +240,9 @@ class AccountDeletionServiceTest {
             userImageUrl = "photo.jpg?time=123"
         )
 
-        every { userRepository.findRoleById(adminId) } returns UserRole.ADMIN
         every { accountDeletionRequestRepository.findAllPaged(any()) } returns PageImpl(listOf(proj))
 
-        val result = service.getDeletionRequests(adminId, PageRequest.of(0, 10))
+        val result = service.getDeletionRequests(PageRequest.of(0, 10))
 
         assertThat(result.content).hasSize(1)
         assertThat(result.content[0].reason).isEqualTo("Reason 1")
@@ -263,13 +252,11 @@ class AccountDeletionServiceTest {
 
     @Test
     fun `approveDeletion removes request by id without modifying user`() {
-        val adminId = UUID.randomUUID()
         val requestId = UUID.randomUUID()
 
-        every { userRepository.findRoleById(adminId) } returns UserRole.ADMIN
         every { accountDeletionRequestRepository.deleteByRequestId(requestId) } returns 1
 
-        service.approveDeletion(adminId, requestId)
+        service.approveDeletion(requestId)
 
         verify { accountDeletionRequestRepository.deleteByRequestId(requestId) }
         verify(exactly = 0) { userRepository.restoreUser(any()) }
@@ -282,7 +269,6 @@ class AccountDeletionServiceTest {
         val targetUserId = UUID.randomUUID()
         val proj = mockDeletionRequestProjection(requestId = requestId, userId = targetUserId, userName = "Mina George")
 
-        every { userRepository.findRoleById(adminId) } returns UserRole.ADMIN
         every { accountDeletionRequestRepository.findProjectionById(requestId) } returns proj
         every { userRepository.restoreUser(targetUserId) } just Runs
         every { accountDeletionRequestRepository.deleteByRequestId(requestId) } returns 1
@@ -291,7 +277,7 @@ class AccountDeletionServiceTest {
         val slot = slot<UserNotificationsEvent>()
         every { eventPublisher.publish(capture(slot)) } just Runs
 
-        service.rejectDeletion(adminId, requestId)
+        service.rejectDeletion(requestId)
 
         verify { userRepository.restoreUser(targetUserId) }
         verify { accountDeletionRequestRepository.deleteByRequestId(requestId) }

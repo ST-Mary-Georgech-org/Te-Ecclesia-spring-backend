@@ -22,6 +22,7 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.context.annotation.Bean
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.teEcclesia.identity.repository.AreaRepository
@@ -41,6 +42,7 @@ import org.teEcclesia.identity.repository.WhatsAppPendingTokenRepository
 
 @SpringBootConfiguration
 @EnableAutoConfiguration
+@EnableMethodSecurity
 @EntityScan(basePackages = ["org.teEcclesia.identity.entity", "org.teEcclesia.identity.attendance.entity"])
 @EnableJpaRepositories(basePackages = ["org.teEcclesia.identity.repository", "org.teEcclesia.identity.attendance.repository"])
 class IdentityTestApplication {
@@ -129,10 +131,9 @@ class IdentityTestApplication {
 
     @Bean
     fun systemSettingController(
-        systemSettingService: SystemSettingService,
-        userService: UserService
+        systemSettingService: SystemSettingService
     ): SystemSettingController {
-        return SystemSettingController(systemSettingService, userService)
+        return SystemSettingController(systemSettingService)
     }
 
     @Bean

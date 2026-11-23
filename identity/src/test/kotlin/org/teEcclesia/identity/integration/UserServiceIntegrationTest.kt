@@ -36,11 +36,14 @@ import org.teEcclesia.identity.api.dto.request.DeaconsSchoolRecordRequest
 import org.teEcclesia.identity.entity.enums.DeaconsSchoolStatus
 import java.math.BigDecimal
 import org.teEcclesia.storage.service.ImageStorageService
+import jakarta.persistence.EntityManager
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.data.domain.PageRequest
 import org.springframework.mock.web.MockMultipartFile
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.test.context.ActiveProfiles
+import org.springframework.transaction.support.TransactionTemplate
 import org.teEcclesia.identity.entity.enums.ShamamsaStudyStatus
 import org.teEcclesia.identity.utils.formatPhone
 import java.time.Instant
@@ -88,11 +91,21 @@ class UserServiceIntegrationTest {
     @Autowired
     private lateinit var systemSettingService: SystemSettingService
 
+    @Autowired
+    private lateinit var entityManager: EntityManager
+
+    @Autowired
+    private lateinit var transactionTemplate: TransactionTemplate
+
     @BeforeEach
     fun setUp() {
+        SecurityContextHolder.clearContext()
         refreshTokenRepository.deleteAll()
         emailVerificationRepository.deleteAll()
-        parentProfileRepository.deleteAll()
+        transactionTemplate.execute {
+            entityManager.createNativeQuery("DELETE FROM identity.parent_children").executeUpdate()
+            entityManager.createNativeQuery("DELETE FROM identity.parent_profiles").executeUpdate()
+        }
         userRepository.deleteAll()
         educationalYearRepository.deleteAll()
         educationalStageRepository.deleteAll()

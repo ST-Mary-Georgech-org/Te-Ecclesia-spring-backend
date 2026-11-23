@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.security.authentication.AuthenticationManager
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
 import org.springframework.security.config.annotation.web.builders.HttpSecurity
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity
 import org.springframework.security.config.http.SessionCreationPolicy
@@ -15,6 +16,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity
 class SecurityConfig(
     private val jwtFilter: JwtFilter,
     private val internalHmacFilter: InternalHmacFilter,
@@ -60,6 +62,13 @@ class SecurityConfig(
                     "/error",
                     "/"
                 ).permitAll()
+                it.requestMatchers(
+                    "/api/v1/audit/**",
+                    "/api/v1/admin/**",
+                    "/api/v1/identity/admin/**",
+                    "/api/v1/exams/admin/**",
+                    "/api/v1/manage-lookups/**"
+                ).hasRole("ADMIN")
                 it.anyRequest().authenticated()
             }
             .sessionManagement {

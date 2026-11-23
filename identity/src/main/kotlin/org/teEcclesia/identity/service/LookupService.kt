@@ -11,6 +11,7 @@ import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.lookups.*
 import org.teEcclesia.identity.exception.ResourceNotFoundException
 import org.teEcclesia.identity.repository.*
+import org.teEcclesia.identity.security.SecurityContextUtils
 import org.springframework.transaction.annotation.Transactional
 import java.util.*
 
@@ -52,16 +53,18 @@ class LookupService(
         forRole: UserRole?,
         pageable: Pageable
     ): Page<LookupResponse> {
-        val user = if (forRole == null && userId != null) {
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
+        val effectiveRole = forRole ?: tokenRole
+        val user = if (forRole == null && userId != null && (tokenRole == null || tokenRole == UserRole.KHADEM)) {
             userRepository.findProfileById(userId)
         } else {
             null
         }
-        val targetRole = forRole ?: user?.role
+        val targetRole = effectiveRole ?: user?.role
         val khademProfile = user?.khademProfile
 
         return when {
-            forRole == null && user?.role == UserRole.KHADEM && khademProfile != null -> {
+            forRole == null && targetRole == UserRole.KHADEM && khademProfile != null -> {
                 fetchEducationalStagesForKhadem(khademProfile, lang, pageable)
             }
             targetRole == UserRole.KHADEM || targetRole == UserRole.ADMIN || targetRole == UserRole.KAHEN -> {

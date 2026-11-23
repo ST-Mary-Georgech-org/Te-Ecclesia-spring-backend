@@ -4,6 +4,7 @@ import org.slf4j.LoggerFactory
 import org.teEcclesia.identity.api.dto.response.ErrorResponse
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.AccessDeniedException
 import org.springframework.security.authentication.BadCredentialsException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
@@ -61,6 +62,13 @@ class GlobalExceptionHandler(
     @ExceptionHandler(UnauthorizedException::class)
     fun handleUnauthorized(ex: UnauthorizedException): ResponseEntity<ErrorResponse> {
         val message = resolveMessage(ex.message, "error.auth.unauthorized", "غير مصرح لك بالوصول")
+        val error = ErrorResponse(message, HttpStatus.FORBIDDEN.value())
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error)
+    }
+
+    @ExceptionHandler(AccessDeniedException::class)
+    fun handleAccessDenied(ex: AccessDeniedException): ResponseEntity<ErrorResponse> {
+        val message = resolveMessage(ex.message, "error.auth.forbidden", "ليس لديك الصلاحية لتنفيذ هذا الإجراء")
         val error = ErrorResponse(message, HttpStatus.FORBIDDEN.value())
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error)
     }

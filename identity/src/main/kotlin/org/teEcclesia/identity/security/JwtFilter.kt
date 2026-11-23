@@ -1,23 +1,24 @@
 package org.teEcclesia.identity.security
 
 import io.jsonwebtoken.ExpiredJwtException
-import io.jsonwebtoken.MalformedJwtException
+import io.jsonwebtoken.JwtException
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
-import org.teEcclesia.identity.security.handler.AuthErrorResponder
-import org.teEcclesia.identity.service.UserService
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource
 import org.springframework.stereotype.Component
 import org.springframework.util.AntPathMatcher
 import org.springframework.web.filter.OncePerRequestFilter
+import org.teEcclesia.identity.security.handler.AuthErrorResponder
+import java.util.List as JavaList
+import java.util.UUID
 
 @Component
 class JwtFilter(
     private val jwtUtil: JwtUtil,
-    private val userService: UserService,
     private val authErrorResponder: AuthErrorResponder
 ) : OncePerRequestFilter() {
 
@@ -56,52 +57,72 @@ class JwtFilter(
         response: HttpServletResponse,
         filterChain: FilterChain
     ) {
-        try {
-            val authHeader = request.getHeader("Authorization")
+        val authHeader = request.getHeader("Authorization")
 
-            if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-                filterChain.doFilter(request, response)
+        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+            filterChain.doFilter(request, response)
+            return
+        }
+
+        val token = authHeader.substring(7).trim()
+
+        try {
+            val claims = jwtUtil.parseClaimsOrThrow(token)
+            val tokenType = claims.get("type", String::class.java)
+            val userId = try {
+                UUID.fromString(claims.subject)
+            } catch (_: IllegalArgumentException) {
+                authErrorResponder.handleInvalidToken(response)
                 return
             }
 
-            val token = authHeader.substring(7)
-            val userId = jwtUtil.extractUserId(token)
-            if (userId != null && SecurityContextHolder.getContext().authentication == null) {
-                if (jwtUtil.validateRegistrationToken(token)) {
-                    val path = request.servletPath ?: ""
-                    val isRegistrationAllowedPath = path.startsWith("/api/v1/identity/auth/complete-profile") ||
-                        path.startsWith("/api/v1/identity/auth/verify-phone") ||
-                        path.startsWith("/api/v1/identity/auth/verify-email") ||
-                        path.startsWith("/api/v1/identity/auth/whatsapp") ||
-                        path.startsWith("/api/v1/identity/auth/me") ||
-                        path.startsWith("/api/v1/identity/auth/priests") ||
-                        path.startsWith("/api/v1/identity/auth/search-parents") ||
-                        path.startsWith("/api/v1/identity/auth/search-makhdooms") ||
-                        path.startsWith("/api/v1/identity/auth/upgrade-registration-token") ||
-                        path.startsWith("/api/v1/identity/auth/device-token") ||
-                        path.startsWith("/api/v1/lookups")
+            if (tokenType == "registration") {
+                val path = request.servletPath ?: ""
+                val isRegistrationAllowedPath = path.startsWith("/api/v1/identity/auth/complete-profile") ||
+                    path.startsWith("/api/v1/identity/auth/verify-phone") ||
+                    path.startsWith("/api/v1/identity/auth/verify-email") ||
+                    path.startsWith("/api/v1/identity/auth/whatsapp") ||
+                    path.startsWith("/api/v1/identity/auth/me") ||
+                    path.startsWith("/api/v1/identity/auth/priests") ||
+                    path.startsWith("/api/v1/identity/auth/search-parents") ||
+                    path.startsWith("/api/v1/identity/auth/search-makhdooms") ||
+                    path.startsWith("/api/v1/identity/auth/upgrade-registration-token") ||
+                    path.startsWith("/api/v1/identity/auth/device-token") ||
+                    path.startsWith("/api/v1/lookups")
 
-                    if (!isRegistrationAllowedPath) {
-                        throw IllegalStateException("error.auth.registration_token_not_allowed")
-                    }
-                    if (!userService.existById(userId)) throw IllegalStateException("error.auth.unauthorized")
-                    val authToken = UsernamePasswordAuthenticationToken(userId, null, emptyList())
-                    authToken.details = WebAuthenticationDetailsSource().buildDetails(request)
-                    SecurityContextHolder.getContext().authentication = authToken
-                } else if (jwtUtil.validateAccessToken(token) && jwtUtil.validateTokenForUser(token, userId)) {
-                    if (!userService.existById(userId)) throw IllegalStateException("error.auth.unauthorized")
-                    val authToken = UsernamePasswordAuthenticationToken(userId, null, emptyList())
-                    authToken.details = WebAuthenticationDetailsSource().buildDetails(request)
-                    SecurityContextHolder.getContext().authentication = authToken
-                } else {
-                    throw MalformedJwtException("error.auth.token_invalid")
+                if (!isRegistrationAllowedPath) {
+                    throw IllegalStateException("error.auth.registration_token_not_allowed")
                 }
+
+                if (SecurityContextHolder.getContext().authentication == null) {
+                    val authToken = UsernamePasswordAuthenticationToken(userId, null, emptyList())
+                    authToken.details = WebAuthenticationDetailsSource().buildDetails(request)
+                    SecurityContextHolder.getContext().authentication = authToken
+                }
+            } else if (tokenType == "access") {
+                if (SecurityContextHolder.getContext().authentication == null) {
+                    val rolesRaw = claims.get("roles", JavaList::class.java)
+                    val roles = rolesRaw?.mapNotNull { it?.toString() }?.toSet() ?: emptySet()
+
+                    val authorities = roles.map { role ->
+                        val clean = role.trim().uppercase()
+                        val roleName = if (clean.startsWith("ROLE_")) clean else "ROLE_$clean"
+                        SimpleGrantedAuthority(roleName)
+                    }
+
+                    val authToken = UsernamePasswordAuthenticationToken(userId, null, authorities)
+                    authToken.details = WebAuthenticationDetailsSource().buildDetails(request)
+                    SecurityContextHolder.getContext().authentication = authToken
+                }
+            } else {
+                authErrorResponder.handleInvalidToken(response)
+                return
             }
 
             filterChain.doFilter(request, response)
         } catch (_: ExpiredJwtException) {
             authErrorResponder.handleJwtExpired(response)
-        } catch (_: MalformedJwtException) {
+        } catch (_: JwtException) {
             authErrorResponder.handleInvalidToken(response)
         } catch (e: Exception) {
             logger.info("Error processing JWT: ${e.message}")
