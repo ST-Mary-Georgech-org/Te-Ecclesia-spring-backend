@@ -1,6 +1,7 @@
 package org.teEcclesia.exams.api.dto.response
 
 import org.teEcclesia.exams.entity.enums.AdminExamStatus
+import java.math.BigDecimal
 import java.time.Instant
 
 data class AdminExamDetailResponse(
@@ -8,10 +9,14 @@ data class AdminExamDetailResponse(
     val title: String,
     val description: String?,
     val levelId: Long,
+    val defaultTopicId: Long?,
+    val defaultTopicName: String?,
+    val totalScore: BigDecimal,
+    val shuffleQuestions: Boolean,
     val targetYearIds: List<Long>,
     val startAt: Instant,
     val endAt: Instant,
     val status: AdminExamStatus,
-    val questions: List<ExamQuestionResponse>
+    val blueprintRules: List<AdminBlueprintRuleResponse>,
+    val pinnedQuestions: List<AdminPinnedQuestionResponse>
 )
-

@@ -1,0 +1,140 @@
+package org.teEcclesia.exams.api.controller
+
+import jakarta.validation.Valid
+import org.springframework.data.domain.Page
+import org.springframework.data.domain.Pageable
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.web.bind.annotation.DeleteMapping
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
+import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.multipart.MultipartFile
+import org.teEcclesia.exams.api.dto.request.CreateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.request.SaveBankQuestionRequest
+import org.teEcclesia.exams.api.dto.request.UpdateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.response.AdminBankQuestionDetailResponse
+import org.teEcclesia.exams.api.dto.response.AdminBankQuestionSummaryResponse
+import org.teEcclesia.exams.api.dto.response.BankInventoryItemResponse
+import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
+import org.teEcclesia.exams.api.dto.response.QuestionTopicResponse
+import org.teEcclesia.exams.entity.enums.QuestionDifficulty
+import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.service.AdminQuestionBankService
+import java.util.UUID
+
+@RestController
+@RequestMapping("/api/v1/exams/admin")
+@PreAuthorize("hasRole('ADMIN')")
+class AdminQuestionBankController(
+    private val adminQuestionBankService: AdminQuestionBankService
+) {
+
+    @GetMapping("/levels/{levelId}/topics")
+    fun getTopics(
+        @PathVariable levelId: Long
+    ): ResponseEntity<List<QuestionTopicResponse>> {
+        return ResponseEntity.ok(adminQuestionBankService.getTopics(levelId))
+    }
+
+    @PostMapping("/levels/{levelId}/topics")
+    fun createTopic(
+        @PathVariable levelId: Long,
+        @Valid @RequestBody request: CreateQuestionTopicRequest
+    ): ResponseEntity<QuestionTopicResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.createTopic(levelId, request))
+    }
+
+    @PutMapping("/levels/{levelId}/topics/{topicId}")
+    fun updateTopic(
+        @PathVariable levelId: Long,
+        @PathVariable topicId: Long,
+        @Valid @RequestBody request: UpdateQuestionTopicRequest
+    ): ResponseEntity<QuestionTopicResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.updateTopic(levelId, topicId, request))
+    }
+
+    @DeleteMapping("/levels/{levelId}/topics/{topicId}")
+    fun deleteTopic(
+        @PathVariable levelId: Long,
+        @PathVariable topicId: Long
+    ): ResponseEntity<Unit> {
+        adminQuestionBankService.deleteTopic(levelId, topicId)
+        return ResponseEntity.noContent().build()
+    }
+
+    @GetMapping("/levels/{levelId}/bank")
+    fun getBankQuestions(
+        @PathVariable levelId: Long,
+        @RequestParam(required = false) topicId: Long?,
+        @RequestParam(required = false) questionType: QuestionType?,
+        @RequestParam(required = false) difficulty: QuestionDifficulty?,
+        @RequestParam(required = false) search: String?,
+        pageable: Pageable
+    ): ResponseEntity<Page<AdminBankQuestionSummaryResponse>> {
+        return ResponseEntity.ok(
+            adminQuestionBankService.getBankQuestions(
+                levelId = levelId,
+                topicId = topicId,
+                questionType = questionType,
+                difficulty = difficulty,
+                search = search,
+                pageable = pageable
+            )
+        )
+    }
+
+    @GetMapping("/levels/{levelId}/bank/inventory")
+    fun getBankInventory(
+        @PathVariable levelId: Long
+    ): ResponseEntity<List<BankInventoryItemResponse>> {
+        return ResponseEntity.ok(adminQuestionBankService.getBankInventory(levelId))
+    }
+
+    @PostMapping("/levels/{levelId}/bank")
+    fun createQuestion(
+        @AuthenticationPrincipal callerId: UUID,
+        @PathVariable levelId: Long,
+        @Valid @RequestBody request: SaveBankQuestionRequest
+    ): ResponseEntity<AdminBankQuestionDetailResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.createQuestion(callerId, levelId, request))
+    }
+
+    @GetMapping("/bank/{questionId}")
+    fun getQuestionDetail(
+        @PathVariable questionId: Long
+    ): ResponseEntity<AdminBankQuestionDetailResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.getQuestionDetail(questionId))
+    }
+
+    @PutMapping("/bank/{questionId}")
+    fun updateQuestion(
+        @AuthenticationPrincipal callerId: UUID,
+        @PathVariable questionId: Long,
+        @Valid @RequestBody request: SaveBankQuestionRequest
+    ): ResponseEntity<AdminBankQuestionDetailResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.updateQuestion(callerId, questionId, request))
+    }
+
+    @DeleteMapping("/bank/{questionId}")
+    fun deleteQuestion(
+        @PathVariable questionId: Long
+    ): ResponseEntity<Unit> {
+        adminQuestionBankService.deleteQuestion(questionId)
+        return ResponseEntity.noContent().build()
+    }
+
+    @PostMapping("/media", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun uploadQuestionMedia(
+        @RequestParam("file") file: MultipartFile
+    ): ResponseEntity<ExamMediaUploadResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.uploadQuestionMedia(file))
+    }
+}

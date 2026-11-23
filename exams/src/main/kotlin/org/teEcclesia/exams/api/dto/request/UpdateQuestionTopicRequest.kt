@@ -2,9 +2,7 @@ package org.teEcclesia.exams.api.dto.request
 
 import jakarta.validation.constraints.NotBlank
 
-data class CreateQuestionRequest(
+data class UpdateQuestionTopicRequest(
     @field:NotBlank
-    val questionText: String,
-
-    val questionOrder: Int
+    val name: String
 )

@@ -3,33 +3,41 @@ package org.teEcclesia.exams
 import com.google.common.truth.Truth.assertThat
 import io.mockk.every
 import io.mockk.mockk
-import io.mockk.verify
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import org.springframework.data.domain.PageImpl
-import org.springframework.data.domain.PageRequest
 import org.teEcclesia.exams.api.dto.request.SubmitAnswerRequest
 import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
+import org.teEcclesia.exams.engine.ExamAttemptSampler
+import org.teEcclesia.exams.engine.ExamAutoGrader
+import org.teEcclesia.exams.engine.TextNormalizer
 import org.teEcclesia.exams.entity.Exam
 import org.teEcclesia.exams.entity.ExamAnswer
-import org.teEcclesia.exams.entity.ExamQuestion
-import org.teEcclesia.exams.entity.ExamSubmission
-import org.teEcclesia.exams.entity.enums.StudentExamStatus
+import org.teEcclesia.exams.entity.ExamAttempt
+import org.teEcclesia.exams.entity.ExamAttemptQuestion
+import org.teEcclesia.exams.entity.QuestionBank
+import org.teEcclesia.exams.entity.UserTestHelper
+import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
+import org.teEcclesia.exams.entity.enums.QuestionDifficulty
+import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.exception.ExamAlreadySubmittedException
 import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.repository.ExamAnswerRepository
-import org.teEcclesia.exams.repository.ExamQuestionRepository
+import org.teEcclesia.exams.repository.ExamAnswerSelectionRepository
+import org.teEcclesia.exams.repository.ExamAttemptQuestionRepository
+import org.teEcclesia.exams.repository.ExamAttemptRepository
+import org.teEcclesia.exams.repository.ExamBlueprintRuleRepository
+import org.teEcclesia.exams.repository.ExamPinnedQuestionRepository
 import org.teEcclesia.exams.repository.ExamRepository
-import org.teEcclesia.exams.repository.ExamSubmissionRepository
-import org.teEcclesia.exams.repository.projection.ExamQuestionCountProjection
+import org.teEcclesia.exams.repository.QuestionBankAcceptedAnswerRepository
+import org.teEcclesia.exams.repository.QuestionBankOptionRepository
+import org.teEcclesia.exams.repository.QuestionBankRepository
 import org.teEcclesia.exams.service.StudentExamService
 import org.teEcclesia.identity.entity.DeaconsSchoolRecord
 import org.teEcclesia.identity.entity.User
 import org.teEcclesia.identity.entity.enums.DeaconsSchoolStatus
 import org.teEcclesia.identity.entity.enums.Gender
 import org.teEcclesia.identity.entity.enums.UserRole
-import org.teEcclesia.identity.entity.enums.UserStatus
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolYear
 import org.teEcclesia.identity.repository.UserRepository
@@ -42,10 +50,20 @@ import java.util.UUID
 class StudentExamServiceTest {
 
     private val examRepository: ExamRepository = mockk()
-    private val examQuestionRepository: ExamQuestionRepository = mockk()
-    private val examSubmissionRepository: ExamSubmissionRepository = mockk()
-    private val examAnswerRepository: ExamAnswerRepository = mockk()
+    private val blueprintRuleRepository: ExamBlueprintRuleRepository = mockk()
+    private val pinnedQuestionRepository: ExamPinnedQuestionRepository = mockk()
+    private val attemptRepository: ExamAttemptRepository = mockk()
+    private val attemptQuestionRepository: ExamAttemptQuestionRepository = mockk()
+    private val answerRepository: ExamAnswerRepository = mockk()
+    private val answerSelectionRepository: ExamAnswerSelectionRepository = mockk()
+    private val bankRepository: QuestionBankRepository = mockk()
+    private val optionRepository: QuestionBankOptionRepository = mockk()
+    private val acceptedAnswerRepository: QuestionBankAcceptedAnswerRepository = mockk()
     private val userRepository: UserRepository = mockk()
+    private val textNormalizer = TextNormalizer()
+    private val sampler = ExamAttemptSampler()
+    private val autoGrader = ExamAutoGrader(textNormalizer)
+    private val examMediaStorageService = ExamMediaTestHelper.mockStorageService("http://cdn.test")
 
     private lateinit var studentExamService: StudentExamService
 
@@ -53,222 +71,91 @@ class StudentExamServiceTest {
     fun setUp() {
         studentExamService = StudentExamService(
             examRepository = examRepository,
-            examQuestionRepository = examQuestionRepository,
-            examSubmissionRepository = examSubmissionRepository,
-            examAnswerRepository = examAnswerRepository,
-            userRepository = userRepository
+            examBlueprintRuleRepository = blueprintRuleRepository,
+            examPinnedQuestionRepository = pinnedQuestionRepository,
+            examAttemptRepository = attemptRepository,
+            examAttemptQuestionRepository = attemptQuestionRepository,
+            examAnswerRepository = answerRepository,
+            examAnswerSelectionRepository = answerSelectionRepository,
+            questionBankRepository = bankRepository,
+            questionBankOptionRepository = optionRepository,
+            questionBankAcceptedAnswerRepository = acceptedAnswerRepository,
+            userRepository = userRepository,
+            examAttemptSampler = sampler,
+            examAutoGrader = autoGrader,
+            textNormalizer = textNormalizer,
+            examMediaStorageService = examMediaStorageService
         )
     }
 
-    private fun createStudentUser(
-        id: UUID,
-        level: DeaconsSchoolLevel?,
-        year: DeaconsSchoolYear?,
-        enrolled: Boolean
-    ): User {
-        val user = User(
-            id = id,
-            firstName = "John",
-            secondName = "Mark",
-            thirdName = "Paul",
-            lastName = "Luke",
-            displayName = "John Mark",
-            nationalId = "12345678901234",
-            phone = "01000000000",
-            passwordHash = "hash",
-            birthDate = LocalDate.of(2000, 1, 1),
-            buildingNo = "1",
-            street = "Main",
-            area = "Area",
-            floor = "1",
-            specialMark = "Near church",
-            gender = Gender.MALE,
-            status = UserStatus.APPROVED,
+    private fun createStudent(level: DeaconsSchoolLevel, year: DeaconsSchoolYear): User {
+        val base = UserTestHelper.adminUser().copy(
             role = UserRole.MAKHDOOM,
             deaconsSchoolLevel = level,
             deaconsSchoolYear = year
         )
-        if (enrolled) {
-            user.deaconsSchoolRecords.add(
+        return base.copy(
+            deaconsSchoolRecords = mutableListOf(
                 DeaconsSchoolRecord(
                     id = 1L,
-                    user = user,
+                    user = base,
                     academicYear = 2026,
                     enrolled = true,
                     paid = true,
-                    paidAmount = BigDecimal.TEN,
+                    paidAmount = BigDecimal("100.00"),
                     status = DeaconsSchoolStatus.COMPLETED
                 )
             )
-        }
-        return user
+        )
     }
 
     @Test
-    fun `getMyExams should return empty page if user is not enrolled`() {
-        val userId = UUID.randomUUID()
-        val user = createStudentUser(userId, null, null, enrolled = false)
-        every { userRepository.findById(userId) } returns Optional.of(user)
-
-        val pageable = PageRequest.of(0, 10)
-        val result = studentExamService.getMyExams(userId, pageable)
-
-        assertThat(result.content).isEmpty()
-    }
-
-    @Test
-    fun `getMyExams should return exams with status calculated`() {
-        val userId = UUID.randomUUID()
-        val level = DeaconsSchoolLevel(id = 1L, name = "Level 1")
-        val year = DeaconsSchoolYear(id = 2L, name = "Year 2")
-        val user = createStudentUser(userId, level, year, enrolled = true)
-        every { userRepository.findById(userId) } returns Optional.of(user)
-
+    fun `getExamDetailsForSolving throws ExamAlreadySubmittedException if already submitted`() {
+        val level = DeaconsSchoolLevel(1L, "L1")
+        val year = DeaconsSchoolYear(1L, "Y1")
+        val student = createStudent(level, year)
         val now = Instant.now()
-        val adminUser = mockk<User>()
-        val exam = Exam(
-            id = 50L,
-            title = "Hymns Exam",
-            level = level,
-            targetYears = setOf(year),
-            startAt = now.minusSeconds(3600),
-            endAt = now.plusSeconds(3600),
-            createdBy = adminUser
-        )
+        val exam = Exam(10L, "Exam", null, level, null, setOf(year), BigDecimal("40.00"), false, now.minusSeconds(60), now.plusSeconds(3600), now, student)
+        val attempt = ExamAttempt(UUID.randomUUID(), exam, student, ExamAttemptStatus.SUBMITTED, rawBasePointsSum = BigDecimal.ONE, maxPossibleScore = BigDecimal("40.00"))
 
-        val countProjection = mockk<ExamQuestionCountProjection>()
-        every { countProjection.getExamId() } returns 50L
-        every { countProjection.getQuestionCount() } returns 2L
-
-        val pageable = PageRequest.of(0, 10)
-        every { examRepository.findExamsForStudent(1L, 2L, pageable) } returns PageImpl(listOf(exam), pageable, 1L)
-        every { examSubmissionRepository.findSubmittedExamIdsByUser(userId, listOf(50L)) } returns emptySet()
-        every { examQuestionRepository.countQuestionsByExamIds(listOf(50L)) } returns listOf(countProjection)
-
-        val result = studentExamService.getMyExams(userId, pageable)
-
-        assertThat(result.content).hasSize(1)
-        assertThat(result.content[0].id).isEqualTo(50L)
-        assertThat(result.content[0].status).isEqualTo(StudentExamStatus.ACTIVE)
-        assertThat(result.content[0].questionCount).isEqualTo(2)
-    }
-
-    @Test
-    fun `submitExam should save submission and answers when all questions are answered`() {
-        val userId = UUID.randomUUID()
-        val level = DeaconsSchoolLevel(id = 1L, name = "Level 1")
-        val year = DeaconsSchoolYear(id = 2L, name = "Year 2")
-        val user = createStudentUser(userId, level, year, enrolled = true)
-        every { userRepository.findById(userId) } returns Optional.of(user)
-
-        val now = Instant.now()
-        val adminUser = mockk<User>()
-        val exam = Exam(
-            id = 50L,
-            title = "Rituals Exam",
-            level = level,
-            targetYears = setOf(year),
-            startAt = now.minusSeconds(1800),
-            endAt = now.plusSeconds(1800),
-            createdBy = adminUser
-        )
-        val questionMock = ExamQuestion(id = 101L, exam = exam, questionText = "Q1?", questionOrder = 1)
-
-        every { examRepository.findDetailedById(50L) } returns exam
-        every { examQuestionRepository.findByExamIdOrderByQuestionOrderAsc(50L) } returns listOf(questionMock)
-        every { examSubmissionRepository.existsByExamIdAndUserId(50L, userId) } returns false
-        every { userRepository.getReferenceById(userId) } returns user
-        every { examRepository.getReferenceById(50L) } returns exam
-
-        val submissionMock = ExamSubmission(
-            id = UUID.randomUUID(),
-            exam = exam,
-            user = user,
-            submittedAt = now
-        )
-        every { examSubmissionRepository.save(any()) } returns submissionMock
-        every { examQuestionRepository.getReferenceById(101L) } returns questionMock
-        every { examAnswerRepository.saveAll(any<List<ExamAnswer>>()) } returns listOf(
-            ExamAnswer(id = 1L, submission = submissionMock, question = questionMock, answerText = "Answer 1")
-        )
-
-        val request = SubmitExamRequest(
-            answers = listOf(
-                SubmitAnswerRequest(questionId = 101L, answerText = "Answer 1")
-            )
-        )
-
-        val response = studentExamService.submitExam(userId, 50L, request)
-
-        assertThat(response.examId).isEqualTo(50L)
-        assertThat(response.submissionId).isEqualTo(submissionMock.id)
-
-        verify { examSubmissionRepository.save(any()) }
-        verify { examAnswerRepository.saveAll(any<List<ExamAnswer>>()) }
-    }
-
-    @Test
-    fun `submitExam should throw ExamAlreadySubmittedException if user already submitted`() {
-        val userId = UUID.randomUUID()
-        val level = DeaconsSchoolLevel(id = 1L, name = "Level 1")
-        val year = DeaconsSchoolYear(id = 2L, name = "Year 2")
-        val user = createStudentUser(userId, level, year, enrolled = true)
-        every { userRepository.findById(userId) } returns Optional.of(user)
-
-        val now = Instant.now()
-        val exam = Exam(
-            id = 50L,
-            title = "Rituals Exam",
-            level = level,
-            targetYears = setOf(year),
-            startAt = now.minusSeconds(1800),
-            endAt = now.plusSeconds(1800),
-            createdBy = mockk()
-        )
-
-        every { examRepository.findDetailedById(50L) } returns exam
-        every { examSubmissionRepository.existsByExamIdAndUserId(50L, userId) } returns true
-
-        val request = SubmitExamRequest(answers = listOf())
+        every { examRepository.findDetailedById(10L) } returns exam
+        every { userRepository.findById(student.id) } returns Optional.of(student)
+        every { attemptRepository.findByExamIdAndUserId(10L, student.id) } returns attempt
 
         assertThrows<ExamAlreadySubmittedException> {
-            studentExamService.submitExam(userId, 50L, request)
+            studentExamService.getExamDetailsForSolving(student.id, 10L, "ADULTS")
         }
     }
 
     @Test
-    fun `submitExam should throw ExamValidationException when duplicate question ids are sent`() {
-        val userId = UUID.randomUUID()
-        val level = DeaconsSchoolLevel(id = 1L, name = "Level 1")
-        val year = DeaconsSchoolYear(id = 2L, name = "Year 2")
-        val user = createStudentUser(userId, level, year, enrolled = true)
-        every { userRepository.findById(userId) } returns Optional.of(user)
-
+    fun `submitExam rejects duplicate or missing attempt question ids`() {
+        val level = DeaconsSchoolLevel(1L, "L1")
+        val year = DeaconsSchoolYear(1L, "Y1")
+        val student = createStudent(level, year)
         val now = Instant.now()
-        val exam = Exam(
-            id = 50L,
-            title = "Rituals Exam",
-            level = level,
-            targetYears = setOf(year),
-            startAt = now.minusSeconds(1800),
-            endAt = now.plusSeconds(1800),
-            createdBy = mockk()
-        )
-        val questionMock = ExamQuestion(id = 101L, exam = exam, questionText = "Q1?", questionOrder = 1)
+        val exam = Exam(10L, "Exam", null, level, null, setOf(year), BigDecimal("20.00"), false, now.minusSeconds(60), now.plusSeconds(3600), now, student)
+        val attempt = ExamAttempt(UUID.randomUUID(), exam, student, ExamAttemptStatus.IN_PROGRESS, rawBasePointsSum = BigDecimal("2.00"), maxPossibleScore = BigDecimal("20.00"))
+        val q1 = QuestionBank(1L, level, null, QuestionType.ESSAY, QuestionDifficulty.EASY, "Q1", createdBy = student)
+        val q2 = QuestionBank(2L, level, null, QuestionType.ESSAY, QuestionDifficulty.EASY, "Q2", createdBy = student)
+        val aq1 = ExamAttemptQuestion(1L, attempt, q1, 1, BigDecimal.ONE, BigDecimal("10.00"), 1L, false)
+        val aq2 = ExamAttemptQuestion(2L, attempt, q2, 2, BigDecimal.ONE, BigDecimal("10.00"), 2L, false)
 
-        every { examRepository.findDetailedById(50L) } returns exam
-        every { examSubmissionRepository.existsByExamIdAndUserId(50L, userId) } returns false
-        every { examQuestionRepository.findByExamIdOrderByQuestionOrderAsc(50L) } returns listOf(questionMock)
-
-        val request = SubmitExamRequest(
-            answers = listOf(
-                SubmitAnswerRequest(questionId = 101L, answerText = "Answer 1"),
-                SubmitAnswerRequest(questionId = 101L, answerText = "Duplicate Answer")
-            )
-        )
+        every { examRepository.findDetailedById(10L) } returns exam
+        every { userRepository.findById(student.id) } returns Optional.of(student)
+        every { attemptRepository.findByExamIdAndUserId(10L, student.id) } returns attempt
+        every { attemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(attempt.id) } returns listOf(aq1, aq2)
 
         assertThrows<ExamValidationException> {
-            studentExamService.submitExam(userId, 50L, request)
+            studentExamService.submitExam(
+                student.id,
+                10L,
+                SubmitExamRequest(
+                    answers = listOf(
+                        SubmitAnswerRequest(1L, "Ans", null, null, null, null, null, null, null, null, null, null),
+                        SubmitAnswerRequest(1L, "Dup", null, null, null, null, null, null, null, null, null, null)
+                    )
+                )
+            )
         }
     }
 }

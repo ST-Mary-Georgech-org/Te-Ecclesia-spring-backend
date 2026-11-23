@@ -27,3 +27,27 @@ class ExamEndedException(
 class ExamValidationException(
     message: String
 ) : RuntimeException(message)
+
+class QuestionTopicNotFoundException(
+    message: String = "error.exam.topic_not_found"
+) : ResourceNotFoundException(message)
+
+class QuestionTopicAlreadyExistsException(
+    message: String = "error.exam.topic_already_exists"
+) : ConflictException(message)
+
+class BankQuestionNotFoundException(
+    message: String = "error.exam.question_not_found"
+) : ResourceNotFoundException(message)
+
+class ExamAttemptNotFoundException(
+    message: String = "error.exam.attempt_not_found"
+) : ResourceNotFoundException(message)
+
+class ExamAnswerNotFoundException(
+    message: String = "error.exam.answer_not_found"
+) : ResourceNotFoundException(message)
+
+class ExamNoEligibleQuestionsForKidsException(
+    message: String = "error.exam.no_eligible_questions_for_kids"
+) : RuntimeException(message)

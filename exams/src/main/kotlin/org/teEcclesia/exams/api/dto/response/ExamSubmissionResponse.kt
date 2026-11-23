@@ -4,8 +4,7 @@ import java.time.Instant
 import java.util.UUID
 
 data class ExamSubmissionResponse(
-    val submissionId: UUID,
+    val attemptId: UUID,
     val examId: Long,
     val submittedAt: Instant
 )
-

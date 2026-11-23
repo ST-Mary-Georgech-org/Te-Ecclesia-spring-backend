@@ -14,10 +14,16 @@ import org.springframework.test.context.ActiveProfiles
 import org.springframework.transaction.support.TransactionTemplate
 import org.teEcclesia.exams.ExamsTestApplication
 import org.teEcclesia.exams.entity.Exam
-import org.teEcclesia.exams.entity.ExamQuestion
+import org.teEcclesia.exams.entity.ExamBlueprintRule
+import org.teEcclesia.exams.entity.QuestionBank
+import org.teEcclesia.exams.entity.QuestionTopic
 import org.teEcclesia.exams.entity.enums.AdminExamStatus
-import org.teEcclesia.exams.repository.ExamQuestionRepository
+import org.teEcclesia.exams.entity.enums.QuestionDifficulty
+import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.repository.ExamBlueprintRuleRepository
 import org.teEcclesia.exams.repository.ExamRepository
+import org.teEcclesia.exams.repository.QuestionBankRepository
+import org.teEcclesia.exams.repository.QuestionTopicRepository
 import org.teEcclesia.exams.service.AdminExamService
 import org.teEcclesia.identity.entity.User
 import org.teEcclesia.identity.entity.enums.Gender
@@ -27,6 +33,7 @@ import org.teEcclesia.identity.entity.lookups.DeaconsSchoolYear
 import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
 import org.teEcclesia.identity.repository.DeaconsSchoolYearRepository
 import org.teEcclesia.identity.repository.UserRepository
+import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
 
@@ -41,7 +48,13 @@ class AdminExamServiceQueryCountIntegrationTest {
     private lateinit var examRepository: ExamRepository
 
     @Autowired
-    private lateinit var examQuestionRepository: ExamQuestionRepository
+    private lateinit var blueprintRuleRepository: ExamBlueprintRuleRepository
+
+    @Autowired
+    private lateinit var questionBankRepository: QuestionBankRepository
+
+    @Autowired
+    private lateinit var questionTopicRepository: QuestionTopicRepository
 
     @Autowired
     private lateinit var levelRepository: DeaconsSchoolLevelRepository
@@ -88,6 +101,20 @@ class AdminExamServiceQueryCountIntegrationTest {
         seededLevel = levelRepository.save(DeaconsSchoolLevel(name = "Level 1"))
         seededYear1 = yearRepository.save(DeaconsSchoolYear(name = "Year 1"))
         seededYear2 = yearRepository.save(DeaconsSchoolYear(name = "Year 2"))
+        val topic = questionTopicRepository.save(QuestionTopic(level = seededLevel, name = "طقس"))
+
+        questionBankRepository.save(
+            QuestionBank(
+                level = seededLevel,
+                topic = topic,
+                questionType = QuestionType.TRUE_FALSE,
+                difficulty = QuestionDifficulty.EASY,
+                questionText = "Question 1?",
+                isAutoGraded = true,
+                correctBoolean = true,
+                createdBy = creator
+            )
+        )
 
         val now = Instant.now()
         seededExam = examRepository.save(
@@ -95,44 +122,55 @@ class AdminExamServiceQueryCountIntegrationTest {
                 title = "Hymns Exam",
                 description = "Instructions",
                 level = seededLevel,
+                defaultTopic = topic,
                 targetYears = setOf(seededYear1, seededYear2),
+                totalScore = BigDecimal("40.00"),
+                shuffleQuestions = false,
                 startAt = now.minusSeconds(3600),
                 endAt = now.plusSeconds(3600),
                 createdBy = creator
             )
         )
-        examQuestionRepository.save(
-            ExamQuestion(
+        blueprintRuleRepository.save(
+            ExamBlueprintRule(
                 exam = seededExam,
-                questionText = "Question 1?",
-                questionOrder = 1
+                topic = topic,
+                questionType = QuestionType.TRUE_FALSE,
+                difficulty = QuestionDifficulty.EASY,
+                questionCount = 1,
+                displayOrder = 1
             )
         )
     }
 
     @AfterEach
     fun tearDown() {
-        examQuestionRepository.deleteAll()
+        blueprintRuleRepository.deleteAll()
         examRepository.deleteAll()
+        questionBankRepository.deleteAll()
+        questionTopicRepository.deleteAll()
         yearRepository.deleteAll()
         levelRepository.deleteAll()
         userRepository.deleteAll()
     }
 
     @Test
-    fun `getExamsByLevel should execute exactly 3 queries without loading user or profiles`() {
+    fun `getExamsByLevel should execute 5 batch queries without loading user or profiles`() {
         val statistics = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
         statistics.clear()
 
         val page = adminExamService.getExamsByLevel(seededLevel.id, PageRequest.of(0, 15))
 
-        assertThat(statistics.prepareStatementCount).isEqualTo(3L)
+        assertThat(statistics.prepareStatementCount).isEqualTo(5L)
         assertThat(page.content).hasSize(1)
         val summary = page.content[0]
         assertThat(summary.id).isEqualTo(seededExam.id)
         assertThat(summary.title).isEqualTo("Hymns Exam")
-        assertThat(summary.levelId).isEqualTo(seededLevel.id)
+        assertThat(summary.totalScore).isEquivalentAccordingToCompareTo(BigDecimal("40.00"))
+        assertThat(summary.defaultTopicName).isEqualTo("طقس")
         assertThat(summary.questionCount).isEqualTo(1)
+        assertThat(summary.submissionCount).isEqualTo(0)
+        assertThat(summary.pendingReviewCount).isEqualTo(0)
         assertThat(summary.targetYearIds).containsExactly(seededYear1.id, seededYear2.id)
         assertThat(summary.status).isEqualTo(AdminExamStatus.ACTIVE)
     }

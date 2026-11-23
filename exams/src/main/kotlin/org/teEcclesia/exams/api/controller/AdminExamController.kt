@@ -9,13 +9,19 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.teEcclesia.exams.api.dto.request.CreateExamRequest
+import org.teEcclesia.exams.api.dto.request.GradeSubmissionRequest
 import org.teEcclesia.exams.api.dto.response.AdminExamDetailResponse
+import org.teEcclesia.exams.api.dto.response.AdminExamSubmissionsResponse
 import org.teEcclesia.exams.api.dto.response.AdminExamSummaryResponse
+import org.teEcclesia.exams.api.dto.response.AdminSubmissionDetailResponse
 import org.teEcclesia.exams.api.dto.response.DeaconsSchoolLevelExamCountResponse
+import org.teEcclesia.exams.entity.enums.AdminSubmissionFilterStatus
 import org.teEcclesia.exams.service.AdminExamService
 import java.util.UUID
 
@@ -48,5 +54,31 @@ class AdminExamController(
     ): ResponseEntity<AdminExamDetailResponse> {
         return ResponseEntity.ok(adminExamService.createExam(callerId, request))
     }
-}
 
+    @GetMapping("/{examId}/submissions")
+    fun getExamSubmissions(
+        @PathVariable examId: Long,
+        @RequestParam(defaultValue = "ALL") status: AdminSubmissionFilterStatus,
+        pageable: Pageable
+    ): ResponseEntity<AdminExamSubmissionsResponse> {
+        return ResponseEntity.ok(adminExamService.getExamSubmissions(examId, status, pageable))
+    }
+
+    @GetMapping("/{examId}/submissions/{attemptId}")
+    fun getSubmissionDetail(
+        @PathVariable examId: Long,
+        @PathVariable attemptId: UUID
+    ): ResponseEntity<AdminSubmissionDetailResponse> {
+        return ResponseEntity.ok(adminExamService.getSubmissionDetail(examId, attemptId))
+    }
+
+    @PutMapping("/{examId}/submissions/{attemptId}/grade")
+    fun gradeSubmission(
+        @AuthenticationPrincipal adminId: UUID,
+        @PathVariable examId: Long,
+        @PathVariable attemptId: UUID,
+        @Valid @RequestBody request: GradeSubmissionRequest
+    ): ResponseEntity<AdminSubmissionDetailResponse> {
+        return ResponseEntity.ok(adminExamService.gradeSubmission(adminId, examId, attemptId, request))
+    }
+}

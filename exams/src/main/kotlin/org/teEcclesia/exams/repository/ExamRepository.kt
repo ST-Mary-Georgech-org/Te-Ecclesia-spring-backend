@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.teEcclesia.exams.entity.Exam
@@ -27,8 +28,17 @@ interface ExamRepository : JpaRepository<Exam, Long> {
 
     @Query(
         value = """
-            SELECT e.id AS id, e.title AS title, e.description AS description, e.startAt AS startAt, e.endAt AS endAt
+            SELECT e.id AS id,
+                   e.title AS title,
+                   e.description AS description,
+                   e.totalScore AS totalScore,
+                   t.id AS defaultTopicId,
+                   t.name AS defaultTopicName,
+                   e.shuffleQuestions AS shuffleQuestions,
+                   e.startAt AS startAt,
+                   e.endAt AS endAt
             FROM Exam e
+            LEFT JOIN e.defaultTopic t
             WHERE e.level.id = :levelId
             ORDER BY e.createdAt DESC
         """,
@@ -57,7 +67,11 @@ interface ExamRepository : JpaRepository<Exam, Long> {
     """)
     fun findTargetYearIdsByExamIds(@Param("examIds") examIds: Collection<Long>): List<ExamTargetYearProjection>
 
-    @EntityGraph(attributePaths = ["targetYears", "level"])
+    @EntityGraph(attributePaths = ["targetYears", "level", "defaultTopic"])
     @Query("SELECT e FROM Exam e WHERE e.id = :id")
     fun findDetailedById(@Param("id") id: Long): Exam?
+
+    @Modifying
+    @Query("UPDATE Exam e SET e.defaultTopic = null WHERE e.defaultTopic.id = :topicId")
+    fun clearDefaultTopicReference(@Param("topicId") topicId: Long)
 }

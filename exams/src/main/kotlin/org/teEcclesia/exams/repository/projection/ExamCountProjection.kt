@@ -1,6 +1,6 @@
 package org.teEcclesia.exams.repository.projection
 
-interface ExamQuestionCountProjection {
+interface ExamCountProjection {
     fun getExamId(): Long
-    fun getQuestionCount(): Long
+    fun getCountValue(): Long
 }
