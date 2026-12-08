@@ -4,6 +4,7 @@ import jakarta.validation.Valid
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.web.PageableDefault
+import org.springframework.format.annotation.DateTimeFormat
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -25,8 +26,10 @@ import org.teEcclesia.identity.attendance.dto.CreateServiceRequest
 import org.teEcclesia.identity.attendance.dto.EventAttendeeResponse
 import org.teEcclesia.identity.attendance.dto.RepeatedEventResponse
 import org.teEcclesia.identity.attendance.dto.ServiceEventResponse
+import org.teEcclesia.identity.attendance.dto.ServiceEventSearchResponse
 import org.teEcclesia.identity.attendance.dto.UserAttendanceHistoryResponse
 import org.teEcclesia.identity.attendance.service.AttendanceService
+import java.time.LocalDate
 import java.util.UUID
 
 @RestController
@@ -70,6 +73,18 @@ class AttendanceController(
     ): ResponseEntity<Void> {
         attendanceService.deleteService(callerId, id)
         return ResponseEntity.ok().build()
+    }
+
+    @GetMapping("/events/search")
+    @PreAuthorize("hasAnyRole('ADMIN', 'KHADEM')")
+    fun searchEvents(
+        @RequestParam(required = false) query: String?,
+        @RequestParam(required = false) serviceId: Long?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) fromDate: LocalDate?,
+        @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) toDate: LocalDate?,
+        @PageableDefault(size = 20) pageable: Pageable
+    ): ResponseEntity<Page<ServiceEventSearchResponse>> {
+        return ResponseEntity.ok(attendanceService.searchEvents(query, serviceId, fromDate, toDate, pageable))
     }
 
     @GetMapping("/services/{serviceId}/events")

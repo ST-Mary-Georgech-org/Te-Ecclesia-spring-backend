@@ -19,6 +19,7 @@ import org.teEcclesia.identity.attendance.dto.CreateServiceRequest
 import org.teEcclesia.identity.attendance.dto.EventAttendeeResponse
 import org.teEcclesia.identity.attendance.dto.ResponsibleServantDto
 import org.teEcclesia.identity.attendance.dto.ServiceEventResponse
+import org.teEcclesia.identity.attendance.dto.ServiceEventSearchResponse
 import org.teEcclesia.identity.attendance.dto.UserAttendanceHistoryResponse
 import org.teEcclesia.identity.attendance.entity.ChurchService
 import org.teEcclesia.identity.attendance.entity.EventAttendee
@@ -328,6 +329,38 @@ class AttendanceService(
             throw ResourceNotFoundException("error.attendance.service_not_found")
         }
         churchServiceRepository.deleteById(id)
+    }
+
+    @Transactional(readOnly = true)
+    fun searchEvents(
+        query: String?,
+        serviceId: Long?,
+        fromDate: LocalDate?,
+        toDate: LocalDate?,
+        pageable: Pageable
+    ): Page<ServiceEventSearchResponse> {
+        val normalizedQuery = query?.trim().orEmpty()
+        val effectiveServiceId = serviceId ?: -1L
+        val effectiveFromDate = fromDate ?: LocalDate.of(1900, 1, 1)
+        val effectiveToDate = toDate ?: LocalDate.of(9999, 12, 31)
+        return serviceEventRepository.searchEvents(
+            query = normalizedQuery,
+            serviceId = effectiveServiceId,
+            fromDate = effectiveFromDate,
+            toDate = effectiveToDate,
+            pageable = pageable
+        ).map {
+            ServiceEventSearchResponse(
+                id = it.getId(),
+                serviceId = it.getServiceId(),
+                serviceName = it.getServiceName(),
+                name = it.getName(),
+                eventDate = it.getEventDate(),
+                startTime = it.getStartTime(),
+                endTime = it.getEndTime(),
+                attendeeCount = it.getAttendeeCount()
+            )
+        }
     }
 
     @Transactional(readOnly = true)

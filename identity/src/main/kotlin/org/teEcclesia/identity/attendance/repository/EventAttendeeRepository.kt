@@ -76,6 +76,12 @@ interface EventAttendeeRepository : JpaRepository<EventAttendee, Long> {
 
     fun findByEventIdAndUserId(eventId: Long, userId: UUID): EventAttendee?
 
+    @Query("SELECT DISTINCT ea.eventId FROM EventAttendee ea WHERE ea.userId = :userId AND ea.eventId IN :eventIds")
+    fun findAttendedEventIdsByUserIdAndEventIdIn(
+        @Param("userId") userId: UUID,
+        @Param("eventIds") eventIds: Collection<Long>
+    ): Set<Long>
+
     @Modifying
     @Query("DELETE FROM EventAttendee ea WHERE ea.eventId = :eventId AND ea.userId = :userId")
     fun deleteByEventIdAndUserId(@Param("eventId") eventId: Long, @Param("userId") userId: UUID)
