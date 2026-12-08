@@ -19,6 +19,7 @@ import org.teEcclesia.identity.attendance.dto.CreateServiceRequest
 import org.teEcclesia.identity.attendance.dto.EventAttendeeResponse
 import org.teEcclesia.identity.attendance.dto.ResponsibleServantDto
 import org.teEcclesia.identity.attendance.dto.ServiceEventResponse
+import org.teEcclesia.identity.attendance.dto.ServiceEventSearchResponse
 import org.teEcclesia.identity.attendance.dto.UserAttendanceHistoryResponse
 import org.teEcclesia.identity.attendance.entity.ChurchService
 import org.teEcclesia.identity.attendance.entity.EventAttendee
@@ -43,6 +44,7 @@ import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.EducationalStageRepository
 import org.teEcclesia.identity.repository.ParentProfileRepository
 import org.teEcclesia.identity.repository.UserRepository
+import org.teEcclesia.identity.security.SecurityContextUtils
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.temporal.ChronoUnit
@@ -65,17 +67,8 @@ class AttendanceService(
     private val transactionTemplate: TransactionTemplate = TransactionTemplate(platformTransactionManager)
     private val imagesBaseUrl: String = "$cdnEndpoint/$profileImageDirectory"
 
-    private fun checkAdmin(callerId: UUID) {
-        val role = userRepository.findRoleById(callerId)
-            ?: throw UnauthorizedException("error.user.not_found")
-        if (role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.attendance.admin_only")
-        }
-    }
-
     private fun checkCanManageService(callerId: UUID, serviceId: Long): ChurchService {
-        val role = userRepository.findRoleById(callerId)
-            ?: throw UnauthorizedException("error.user.not_found")
+        val role = SecurityContextUtils.getCurrentUserRole()
         val service = churchServiceRepository.findByIdWithEducationalStages(serviceId)
             ?: throw ResourceNotFoundException("error.attendance.service_not_found")
 
@@ -88,7 +81,7 @@ class AttendanceService(
 
     @Transactional(readOnly = true)
     fun getAllServices(callerId: UUID?, pageable: Pageable): Page<ChurchServiceResponse> {
-        val callerRole = callerId?.let { userRepository.findRoleById(it) }
+        val callerRole = SecurityContextUtils.getCurrentUserRole()
         val isCallerAdmin = callerRole == UserRole.ADMIN
 
         val servicesPage = churchServiceRepository.findAllWithEducationalStages(pageable)
@@ -147,8 +140,6 @@ class AttendanceService(
 
     @Transactional
     fun createService(creatorId: UUID, request: CreateServiceRequest): ChurchServiceResponse {
-        checkAdmin(creatorId)
-
         val stages = resolveEducationalStages(request.educationalStageIds)
         val servantIds = resolveResponsibleServantIds(request.responsibleServantIds)
 
@@ -175,8 +166,6 @@ class AttendanceService(
 
     @Transactional
     fun updateService(callerId: UUID, id: Long, request: CreateServiceRequest): ChurchServiceResponse {
-        checkAdmin(callerId)
-
         val service = churchServiceRepository.findByIdOrNull(id)
             ?: throw ResourceNotFoundException("error.attendance.service_not_found")
 
@@ -336,11 +325,42 @@ class AttendanceService(
 
     @Transactional
     fun deleteService(callerId: UUID, id: Long) {
-        checkAdmin(callerId)
         if (!churchServiceRepository.existsById(id)) {
             throw ResourceNotFoundException("error.attendance.service_not_found")
         }
         churchServiceRepository.deleteById(id)
+    }
+
+    @Transactional(readOnly = true)
+    fun searchEvents(
+        query: String?,
+        serviceId: Long?,
+        fromDate: LocalDate?,
+        toDate: LocalDate?,
+        pageable: Pageable
+    ): Page<ServiceEventSearchResponse> {
+        val normalizedQuery = query?.trim().orEmpty()
+        val effectiveServiceId = serviceId ?: -1L
+        val effectiveFromDate = fromDate ?: LocalDate.of(1900, 1, 1)
+        val effectiveToDate = toDate ?: LocalDate.of(9999, 12, 31)
+        return serviceEventRepository.searchEvents(
+            query = normalizedQuery,
+            serviceId = effectiveServiceId,
+            fromDate = effectiveFromDate,
+            toDate = effectiveToDate,
+            pageable = pageable
+        ).map {
+            ServiceEventSearchResponse(
+                id = it.getId(),
+                serviceId = it.getServiceId(),
+                serviceName = it.getServiceName(),
+                name = it.getName(),
+                eventDate = it.getEventDate(),
+                startTime = it.getStartTime(),
+                endTime = it.getEndTime(),
+                attendeeCount = it.getAttendeeCount()
+            )
+        }
     }
 
     @Transactional(readOnly = true)
@@ -783,12 +803,12 @@ class AttendanceService(
         serviceId: Long?,
         pageable: Pageable
     ): Page<UserAttendanceHistoryResponse> {
-        val callerRole = userRepository.findRoleById(callerId)
-            ?: throw UnauthorizedException("error.user.not_found")
-
+        val callerRole = SecurityContextUtils.getCurrentUserRole()
         val isSelf = callerId == userId
-        val isParentOfUser = !isSelf && parentProfileRepository.isChildOfParent(callerId, userId)
-        val isAuthorized = callerRole == UserRole.ADMIN || callerRole == UserRole.KHADEM || isSelf || isParentOfUser
+        val isAuthorized = callerRole == UserRole.ADMIN ||
+            callerRole == UserRole.KHADEM ||
+            isSelf ||
+            parentProfileRepository.isChildOfParent(callerId, userId)
         if (!isAuthorized) {
             throw UnauthorizedException("error.attendance.not_authorized_history")
         }

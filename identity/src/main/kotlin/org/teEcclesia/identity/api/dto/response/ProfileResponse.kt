@@ -49,7 +49,10 @@ data class ProfileResponse(
     val createdAt: Instant? = null,
     val actionTakenAt: Instant? = null,
     val actionTakenBy: UserSummaryResponse? = null,
-    val deaconsSchoolRecord: DeaconsSchoolRecordResponse? = null
+    val deaconsSchoolRecord: DeaconsSchoolRecordResponse? = null,
+    val deaconsSchoolLevel: LookupResponse? = null,
+    val deaconsSchoolYear: LookupResponse? = null,
+    val deaconsYearsCounter: Int? = null
 )
 
 fun resolveUrl(imageBaseUrl: String, relativePath: String?): String? {
@@ -179,7 +182,14 @@ fun User.toProfileResponse(
         createdAt = this.createdAt,
         actionTakenAt = this.actionTakenAt,
         actionTakenBy = this.actionTakenBy?.toUserSummaryResponse(imageBaseUrl),
-        deaconsSchoolRecord = deaconsSchoolRecord
+        deaconsSchoolRecord = deaconsSchoolRecord,
+        deaconsSchoolLevel = this.deaconsSchoolLevel?.let {
+            LookupResponse(it.id, it.name, whatsAppLink = null)
+        },
+        deaconsSchoolYear = this.deaconsSchoolYear?.let {
+            LookupResponse(it.id, it.name, whatsAppLink = null)
+        },
+        deaconsYearsCounter = this.deaconsYearsCounter
     )
 }
 
@@ -309,7 +319,14 @@ fun UserProfileProjection.toProfileResponse(
                 imageUrl = resolveUrl(imageBaseUrl, getActionTakenByImageUrl())
             )
         },
-        deaconsSchoolRecord = deaconsSchoolRecord
+        deaconsSchoolRecord = deaconsSchoolRecord,
+        deaconsSchoolLevel = getDeaconsSchoolLevelId()?.let { id ->
+            LookupResponse(id, getDeaconsSchoolLevelName() ?: "", whatsAppLink = null)
+        },
+        deaconsSchoolYear = getDeaconsSchoolYearId()?.let { id ->
+            LookupResponse(id, getDeaconsSchoolYearName() ?: "", whatsAppLink = null)
+        },
+        deaconsYearsCounter = getDeaconsYearsCounter()
     )
 }
 

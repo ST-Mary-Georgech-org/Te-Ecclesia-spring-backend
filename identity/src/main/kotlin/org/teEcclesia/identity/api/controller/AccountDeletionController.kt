@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.web.PageableDefault
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
@@ -47,41 +48,40 @@ class AccountDeletionController(
     }
 
     @Tag(name = "Admin Account Deletion")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/deletion-requests")
     fun getDeletionRequests(
-        @AuthenticationPrincipal adminId: UUID,
         @PageableDefault(size = 20) pageable: Pageable
     ): ResponseEntity<Page<AccountDeletionRequestResponse>> {
-        val response = accountDeletionService.getDeletionRequests(adminId, pageable)
+        val response = accountDeletionService.getDeletionRequests(pageable)
         return ResponseEntity.ok(response)
     }
 
     @Tag(name = "Admin Account Deletion")
+    @PreAuthorize("hasRole('ADMIN')")
     @GetMapping("/admin/deletion-requests/count")
-    fun getDeletionRequestCount(
-        @AuthenticationPrincipal adminId: UUID
-    ): ResponseEntity<DeletionRequestCountResponse> {
-        val count = accountDeletionService.getDeletionRequestCount(adminId)
+    fun getDeletionRequestCount(): ResponseEntity<DeletionRequestCountResponse> {
+        val count = accountDeletionService.getDeletionRequestCount()
         return ResponseEntity.ok(DeletionRequestCountResponse(count))
     }
 
     @Tag(name = "Admin Account Deletion")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/deletion-requests/{id}/approve")
     fun approveDeletion(
-        @AuthenticationPrincipal adminId: UUID,
         @PathVariable("id") id: UUID
     ): ResponseEntity<Unit> {
-        accountDeletionService.approveDeletion(adminId, id)
+        accountDeletionService.approveDeletion(id)
         return ResponseEntity.ok().build()
     }
 
     @Tag(name = "Admin Account Deletion")
+    @PreAuthorize("hasRole('ADMIN')")
     @PostMapping("/admin/deletion-requests/{id}/reject")
     fun rejectDeletion(
-        @AuthenticationPrincipal adminId: UUID,
         @PathVariable("id") id: UUID
     ): ResponseEntity<Unit> {
-        accountDeletionService.rejectDeletion(adminId, id)
+        accountDeletionService.rejectDeletion(id)
         return ResponseEntity.ok().build()
     }
 }

@@ -11,6 +11,7 @@ import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.lookups.*
 import org.teEcclesia.identity.exception.ResourceNotFoundException
 import org.teEcclesia.identity.repository.*
+import org.teEcclesia.identity.security.SecurityContextUtils
 import org.springframework.transaction.annotation.Transactional
 import java.util.*
 
@@ -21,8 +22,27 @@ class LookupService(
     private val educationalStageRepository: EducationalStageRepository,
     private val educationalYearRepository: EducationalYearRepository,
     private val areaRepository: AreaRepository,
-    private val userRepository: UserRepository
+    private val userRepository: UserRepository,
+    private val deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository,
+    private val deaconsSchoolYearRepository: DeaconsSchoolYearRepository
 ) {
+    fun getDeaconsSchoolLevels(query: String?, pageable: Pageable): Page<LookupResponse> {
+        val page = if (!query.isNullOrBlank()) {
+            deaconsSchoolLevelRepository.searchLevels(query.trim(), pageable)
+        } else {
+            deaconsSchoolLevelRepository.findAll(pageable)
+        }
+        return page.map { LookupResponse(it.id, it.name, whatsAppLink = null) }
+    }
+
+    fun getDeaconsSchoolYears(query: String?, pageable: Pageable): Page<LookupResponse> {
+        val page = if (!query.isNullOrBlank()) {
+            deaconsSchoolYearRepository.searchYears(query.trim(), pageable)
+        } else {
+            deaconsSchoolYearRepository.findAll(pageable)
+        }
+        return page.map { LookupResponse(it.id, it.name, whatsAppLink = null) }
+    }
     fun getRanks(lang: String, pageable: Pageable): Page<LookupResponse> = rankRepository.findAll(pageable).map {
         LookupResponse(it.id, if (lang.startsWith("en", ignoreCase = true)) it.nameEn else it.nameAr, whatsAppLink = null)
     }
@@ -33,16 +53,19 @@ class LookupService(
         forRole: UserRole?,
         pageable: Pageable
     ): Page<LookupResponse> {
-        val user = if (forRole == null && userId != null) {
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
+        val effectiveRole = forRole ?: tokenRole
+        val user = if (forRole == null && userId != null && (tokenRole == null || tokenRole == UserRole.KHADEM)) {
             userRepository.findProfileById(userId)
         } else {
             null
         }
-        val targetRole = forRole ?: user?.role
+        val targetRole = effectiveRole ?: user?.role
+        val khademProfile = user?.khademProfile
 
         return when {
-            forRole == null && user?.role == UserRole.KHADEM && user.khademProfile != null -> {
-                fetchEducationalStagesForKhadem(user.khademProfile, lang, pageable)
+            forRole == null && targetRole == UserRole.KHADEM && khademProfile != null -> {
+                fetchEducationalStagesForKhadem(khademProfile, lang, pageable)
             }
             targetRole == UserRole.KHADEM || targetRole == UserRole.ADMIN || targetRole == UserRole.KAHEN -> {
                 fetchEducationalStages(pageable, lang, isKhademOnlyFilter = false)

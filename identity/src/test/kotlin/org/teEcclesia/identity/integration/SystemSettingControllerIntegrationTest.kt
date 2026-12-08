@@ -1,11 +1,16 @@
 package org.teEcclesia.identity.integration
 
 import com.google.common.truth.Truth.assertThat
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.security.access.AccessDeniedException
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+import org.springframework.security.core.authority.SimpleGrantedAuthority
+import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.test.context.ActiveProfiles
 import org.teEcclesia.identity.IdentityTestApplication
 import org.teEcclesia.identity.api.controller.SystemSettingController
@@ -14,7 +19,6 @@ import org.teEcclesia.identity.entity.User
 import org.teEcclesia.identity.entity.enums.Gender
 import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.enums.UserStatus
-import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.UserRepository
 import org.teEcclesia.identity.service.SystemSettingService
 import java.time.Instant
@@ -39,6 +43,7 @@ class SystemSettingControllerIntegrationTest {
 
     @BeforeEach
     fun setUp() {
+        SecurityContextHolder.clearContext()
         adminUser = userRepository.save(
             User(
                 id = UUID.randomUUID(),
@@ -90,6 +95,11 @@ class SystemSettingControllerIntegrationTest {
         )
     }
 
+    @AfterEach
+    fun tearDown() {
+        SecurityContextHolder.clearContext()
+    }
+
     @Test
     fun `getCurrentAcademicYear returns current year`() {
         systemSettingService.updateCurrentAcademicYear(2026)
@@ -100,8 +110,12 @@ class SystemSettingControllerIntegrationTest {
 
     @Test
     fun `updateCurrentAcademicYear allows admin to change academic year`() {
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(
+            adminUser.id,
+            null,
+            listOf(SimpleGrantedAuthority("ROLE_${UserRole.ADMIN.name}"))
+        )
         val response = systemSettingController.updateCurrentAcademicYear(
-            callerId = adminUser.id,
             request = UpdateAcademicYearRequest(year = 2028)
         )
         assertThat(response.statusCode.is2xxSuccessful).isTrue()
@@ -110,10 +124,14 @@ class SystemSettingControllerIntegrationTest {
     }
 
     @Test
-    fun `updateCurrentAcademicYear throws UnauthorizedException for non-admin`() {
-        assertThrows<UnauthorizedException> {
+    fun `updateCurrentAcademicYear throws AccessDeniedException for non-admin`() {
+        SecurityContextHolder.getContext().authentication = UsernamePasswordAuthenticationToken(
+            regularUser.id,
+            null,
+            listOf(SimpleGrantedAuthority("ROLE_${UserRole.MAKHDOOM.name}"))
+        )
+        assertThrows<AccessDeniedException> {
             systemSettingController.updateCurrentAcademicYear(
-                callerId = regularUser.id,
                 request = UpdateAcademicYearRequest(year = 2029)
             )
         }

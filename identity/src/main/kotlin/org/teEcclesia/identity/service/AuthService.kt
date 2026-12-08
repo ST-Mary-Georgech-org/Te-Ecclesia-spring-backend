@@ -458,7 +458,7 @@ class AuthService(
         val userAuth = userRepository.findAuthDetailsById(tokenEntity.userId)
             ?: throw EntityNotFoundException("error.user.not_found")
         val userUuid = UUID.fromString(userAuth.getId())
-        val accessToken = jwtUtil.generateAccessToken(userUuid)
+        val accessToken = jwtUtil.generateAccessToken(userUuid, listOf(userAuth.getRole()))
         val refreshToken = jwtUtil.generateRefreshToken(userUuid)
         saveRefreshToken(userUuid, refreshToken)
 
@@ -487,7 +487,8 @@ class AuthService(
         userRepository.updateEmailAndVerified(userId, targetEmail)
         otpRepository.delete(token)
 
-        val accessToken = jwtUtil.generateAccessToken(userId)
+        val role = userRepository.findRoleById(userId) ?: UserRole.GUEST
+        val accessToken = jwtUtil.generateAccessToken(userId, listOf(role.name))
         val refreshToken = jwtUtil.generateRefreshToken(userId)
         saveRefreshToken(userId, refreshToken, request.deviceToken)
 
@@ -559,7 +560,7 @@ class AuthService(
             }
         }
 
-        val accessToken = jwtUtil.generateAccessToken(userId)
+        val accessToken = jwtUtil.generateAccessToken(userId, listOf(user.getRole().name))
         val refreshToken = jwtUtil.generateRefreshToken(userId)
 
         saveRefreshToken(userId, refreshToken, request.deviceToken)
@@ -612,7 +613,9 @@ class AuthService(
             if (jwtUtil.validateRefreshToken(request.refreshToken) &&
                 jwtUtil.validateTokenForUser(request.refreshToken, userId)) {
 
-                val newAccessToken = jwtUtil.generateAccessToken(userId)
+                val role = userRepository.findRoleById(userId)
+                    ?: throw UnauthorizedException("error.user.not_found")
+                val newAccessToken = jwtUtil.generateAccessToken(userId, listOf(role.name))
                 val newRefreshToken = jwtUtil.generateRefreshToken(userId)
 
                 val finalDeviceToken = request.deviceToken ?: oldDeviceToken
@@ -664,7 +667,7 @@ class AuthService(
                     ?: throw UnauthorizedException("error.user.not_found")
 
                 val token = if (userAuth.getStatus() == UserStatus.APPROVED.name) {
-                    jwtUtil.generateAccessToken(userId)
+                    jwtUtil.generateAccessToken(userId, listOf(userAuth.getRole()))
                 } else {
                     jwtUtil.generateRegistrationToken(userId)
                 }
@@ -693,7 +696,7 @@ class AuthService(
             throw UnauthorizedException("error.auth.user_not_approved")
         }
         val userUuid = UUID.fromString(userAuth.getId())
-        val accessToken = jwtUtil.generateAccessToken(userUuid)
+        val accessToken = jwtUtil.generateAccessToken(userUuid, listOf(userAuth.getRole()))
         val refreshToken = jwtUtil.generateRefreshToken(userUuid)
         saveRefreshToken(userUuid, refreshToken)
         teEcclesiaEventPublisher.publish(UserLoggedInEvent(userUuid))

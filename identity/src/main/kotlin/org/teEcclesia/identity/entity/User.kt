@@ -12,6 +12,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.util.UUID
 
+import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
+import org.teEcclesia.identity.entity.lookups.DeaconsSchoolYear
 import org.hibernate.envers.Audited
 import org.hibernate.envers.NotAudited
 import org.hibernate.annotations.SQLDelete
@@ -31,8 +33,10 @@ import org.hibernate.annotations.SQLRestriction
         NamedAttributeNode("kahenProfile"),
         NamedAttributeNode(value = "khademProfile", subgraph = "khadem-subgraph"),
         NamedAttributeNode(value = "parentProfile", subgraph = "parent-subgraph"),
-        NamedAttributeNode(value = "ordinationProfile", subgraph = "ordination-subgraph"),
-        NamedAttributeNode(value = "makhdoomProfile", subgraph = "makhdoom-subgraph")
+        NamedAttributeNode("ordinationProfile", subgraph = "ordination-subgraph"),
+        NamedAttributeNode("makhdoomProfile", subgraph = "makhdoom-subgraph"),
+        NamedAttributeNode("deaconsSchoolLevel"),
+        NamedAttributeNode("deaconsSchoolYear")
     ],
     subgraphs = [
         NamedSubgraph(
@@ -198,6 +202,17 @@ data class User(
     @JsonIgnore
     @OneToMany(mappedBy = "user", cascade = [CascadeType.ALL], fetch = FetchType.LAZY)
     val deaconsSchoolRecords: MutableList<DeaconsSchoolRecord> = mutableListOf(),
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deacons_school_level_id", nullable = true)
+    val deaconsSchoolLevel: DeaconsSchoolLevel? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "deacons_school_year_id", nullable = true)
+    val deaconsSchoolYear: DeaconsSchoolYear? = null,
+
+    @Column(name = "deacons_years_counter", nullable = true)
+    val deaconsYearsCounter: Int? = null,
 
     @Column(nullable = false)
     val deleted: Boolean = false

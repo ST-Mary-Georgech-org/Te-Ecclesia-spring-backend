@@ -18,10 +18,8 @@ import org.teEcclesia.identity.api.dto.response.AccountDeletionRequestResponse
 import org.teEcclesia.identity.api.dto.response.AuthResponse
 import org.teEcclesia.identity.entity.AccountDeletionRequest
 import org.teEcclesia.identity.entity.RefreshToken
-import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.exception.IncorrectPasswordException
 import org.teEcclesia.identity.exception.InvalidCredentialsException
-import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.repository.AccountDeletionRequestRepository
 import org.teEcclesia.identity.repository.RefreshTokenRepository
 import org.teEcclesia.identity.repository.UserRepository
@@ -97,7 +95,7 @@ class AccountDeletionService(
 
         accountDeletionRequestRepository.deleteByUserId(userId)
 
-        val accessToken = jwtUtil.generateAccessToken(userId)
+        val accessToken = jwtUtil.generateAccessToken(userId, listOf(deletedUser.getRole().name))
         val refreshToken = jwtUtil.generateRefreshToken(userId)
         val expiryDate = Instant.now().plus(14, ChronoUnit.DAYS)
         refreshTokenRepository.save(
@@ -128,12 +126,7 @@ class AccountDeletionService(
     }
 
     @Transactional(readOnly = true)
-    fun getDeletionRequests(adminId: UUID, pageable: Pageable): Page<AccountDeletionRequestResponse> {
-        val role = userRepository.findRoleById(adminId)
-        if (role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.admin_only")
-        }
-
+    fun getDeletionRequests(pageable: Pageable): Page<AccountDeletionRequestResponse> {
         val page = accountDeletionRequestRepository.findAllPaged(pageable)
         return page.map { req ->
             AccountDeletionRequestResponse(
@@ -150,21 +143,12 @@ class AccountDeletionService(
     }
 
     @Transactional(readOnly = true)
-    fun getDeletionRequestCount(adminId: UUID): Long {
-        val role = userRepository.findRoleById(adminId)
-        if (role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.admin_only")
-        }
+    fun getDeletionRequestCount(): Long {
         return accountDeletionRequestRepository.countAll()
     }
 
     @Transactional
-    fun approveDeletion(adminId: UUID, requestId: UUID) {
-        val role = userRepository.findRoleById(adminId)
-        if (role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.admin_only")
-        }
-
+    fun approveDeletion(requestId: UUID) {
         val affected = accountDeletionRequestRepository.deleteByRequestId(requestId)
         if (affected == 0) {
             throw EntityNotFoundException("error.deletion_request_not_found")
@@ -172,12 +156,7 @@ class AccountDeletionService(
     }
 
     @Transactional
-    fun rejectDeletion(adminId: UUID, requestId: UUID) {
-        val role = userRepository.findRoleById(adminId)
-        if (role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.admin_only")
-        }
-
+    fun rejectDeletion(requestId: UUID) {
         val request = accountDeletionRequestRepository.findProjectionById(requestId)
             ?: throw EntityNotFoundException("error.deletion_request_not_found")
 

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.context.support.ReloadableResourceBundleMessageSource
 import org.springframework.http.HttpStatus
+import org.springframework.security.access.AccessDeniedException
 import org.teEcclesia.i18n.I18nService
 import java.util.Locale
 
@@ -60,6 +61,13 @@ class GlobalExceptionHandlerTest {
         val response = handler.handleUnauthorized(UnauthorizedException())
         assertThat(response.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
         assertThat(response.body?.message).isEqualTo("غير مصرح لك بالوصول")
+    }
+
+    @Test
+    fun `handleAccessDenied returns Arabic forbidden message`() {
+        val response = handler.handleAccessDenied(AccessDeniedException("Forbidden"))
+        assertThat(response.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(response.body?.message).isEqualTo("ليس لديك الصلاحية لتنفيذ هذا الإجراء")
     }
 
     @Test

@@ -3,11 +3,13 @@ package org.teEcclesia.identity.api.controller
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.http.ResponseEntity
+import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.web.bind.annotation.*
 import org.teEcclesia.identity.api.dto.request.RegisterRequest
 import org.teEcclesia.identity.api.dto.request.ActionReasonRequest
 import org.teEcclesia.identity.api.dto.response.ProfileResponse
 import org.teEcclesia.identity.entity.enums.UserStatus
+import org.teEcclesia.identity.security.SecurityContextUtils
 import org.teEcclesia.identity.service.UserService
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.teEcclesia.identity.api.dto.request.ParentProfileRequest
@@ -24,6 +26,7 @@ import java.util.UUID
 
 @RestController
 @RequestMapping("/api/v1/users")
+@PreAuthorize("hasAnyRole('ADMIN', 'KHADEM')")
 class UserController(
     private val userService: UserService
 ) {
@@ -31,6 +34,10 @@ class UserController(
     val logger: Logger = getLogger(UserController::class.java)
 
     private fun authorizeAdminOrKhadem(callerId: UUID, requireApprovePermission: Boolean = false) {
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
+        if (tokenRole == UserRole.ADMIN) return
+        if (tokenRole == UserRole.KHADEM && !requireApprovePermission) return
+
         val caller = userService.findProfileById(callerId)
         logger.info("Authorizing user with ID: $callerId, Role: ${caller.role}, Require Approve Permission: $requireApprovePermission")
         if (caller.role == UserRole.ADMIN) return
@@ -53,9 +60,23 @@ class UserController(
         @RequestParam(required = false) yearId: Long?,
         @RequestParam(required = false) role: UserRole?,
         @RequestParam(required = false) search: String?,
+        @RequestParam(required = false) deaconsSchoolLevelId: Long?,
+        @RequestParam(required = false) deaconsSchoolYearId: Long?,
         pageable: Pageable
     ): ResponseEntity<Page<ProfileResponse>> {
-        return ResponseEntity.ok(userService.getUsersByStatus(callerId, status, stageId, yearId, role, search, pageable))
+        return ResponseEntity.ok(
+            userService.getUsersByStatus(
+                callerId,
+                status,
+                stageId,
+                yearId,
+                role,
+                search,
+                pageable,
+                deaconsSchoolLevelId,
+                deaconsSchoolYearId
+            )
+        )
     }
 
     @GetMapping("/{userId}")
@@ -135,7 +156,8 @@ class UserController(
         @RequestPart("identityDocument", required = false) identityDocument: MultipartFile?
     ): ResponseEntity<Unit> {
         authorizeAdminOrKhadem(callerId)
-        return ResponseEntity.ok(userService.createMakhdoomDirectly(callerId, request, image, identityDocument))
+        userService.createMakhdoomDirectly(callerId, request, image, identityDocument)
+        return ResponseEntity.ok().build()
     }
 
     @PostMapping("/parent", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])

@@ -46,3 +46,6 @@ identity/src/main/kotlin/org/teEcclesia/identity/seed/AdminSeeder.kt
 identity/src/main/kotlin/org/teEcclesia/identity/service/KahenSeeder.kt
 identity/src/main/kotlin/org/teEcclesia/identity/api/controller/DevImpersonationController.kt
 .antigravityignore
+app/src/main/resources/application-local.properties
+.run/TeEcclesia - Server.run.xml
+.run/TeEcclesia - Local.run.xml

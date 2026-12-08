@@ -119,6 +119,7 @@ class AuthServiceIntegrationTest {
         rankRepository.deleteAll()
         every { emailService.generateOtp() } returns "12345"
         every { jwtUtil.generateAccessToken(any()) } returns "access-token"
+        every { jwtUtil.generateAccessToken(any(), any()) } returns "access-token"
         every { jwtUtil.generateRefreshToken(any()) } returns "refresh-token"
     }
 
@@ -776,23 +777,23 @@ class AuthServiceIntegrationTest {
         authService.completeProfile(user.id, request2)
 
         val userAfterSecond = userRepository.findById(user.id).get()
-        assertThat(userAfterSecond.ordinationProfile).isNotNull()
-        assertThat(userAfterSecond.khademProfile).isNotNull()
+        val ordinationProfile = requireNotNull(userAfterSecond.ordinationProfile)
+        val khademProfile = requireNotNull(userAfterSecond.khademProfile)
         
         // Assert IDs remain the same (meaning they were updated, not re-inserted)
-        assertThat(userAfterSecond.ordinationProfile!!.id).isEqualTo(firstOrdinationId)
-        assertThat(userAfterSecond.khademProfile!!.id).isEqualTo(firstKhademId)
+        assertThat(ordinationProfile.id).isEqualTo(firstOrdinationId)
+        assertThat(khademProfile.id).isEqualTo(firstKhademId)
 
         // Assert values were updated correctly
-        assertThat(userAfterSecond.ordinationProfile.rank.id).isEqualTo(rank2.id)
-        assertThat(userAfterSecond.ordinationProfile.isOrdinationInAnotherChurch).isTrue()
-        assertThat(userAfterSecond.ordinationProfile.ordinationYear).isEqualTo(2021)
-        assertThat(userAfterSecond.ordinationProfile.bishopName).isEqualTo("Bishop 2")
-        assertThat(userAfterSecond.ordinationProfile.ordinationPlace).isEqualTo("Church 2")
-        assertThat(userAfterSecond.ordinationProfile.certificateImageUrl).isEqualTo("img2.png")
+        assertThat(ordinationProfile.rank.id).isEqualTo(rank2.id)
+        assertThat(ordinationProfile.isOrdinationInAnotherChurch).isTrue()
+        assertThat(ordinationProfile.ordinationYear).isEqualTo(2021)
+        assertThat(ordinationProfile.bishopName).isEqualTo("Bishop 2")
+        assertThat(ordinationProfile.ordinationPlace).isEqualTo("Church 2")
+        assertThat(ordinationProfile.certificateImageUrl).isEqualTo("img2.png")
 
-        assertThat(userAfterSecond.khademProfile.educationalStage.id).isEqualTo(stage2.id)
-        assertThat(userAfterSecond.khademProfile.educationalYear?.id).isEqualTo(year2.id)
+        assertThat(khademProfile.educationalStage.id).isEqualTo(stage2.id)
+        assertThat(khademProfile.educationalYear?.id).isEqualTo(year2.id)
     }
 
     @Test
@@ -1045,7 +1046,7 @@ class AuthServiceIntegrationTest {
 
         every { jwtUtil.validateRefreshToken(initialRefreshToken) } returns true
         every { jwtUtil.validateTokenForUser(initialRefreshToken, user.id) } returns true
-        every { jwtUtil.generateAccessToken(user.id) } returns "new-access-token-1"
+        every { jwtUtil.generateAccessToken(user.id, any()) } returns "new-access-token-1"
         every { jwtUtil.generateRefreshToken(user.id) } returns "new-refresh-token-1"
 
         val request = RefreshTokenRequest(refreshToken = initialRefreshToken)

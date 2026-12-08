@@ -45,6 +45,22 @@ class LookupController(
         return ResponseEntity.ok(lookupService.getAreas(query, pageable))
     }
 
+    @GetMapping("/deacons-levels")
+    fun getDeaconsLevels(
+        @RequestParam(value = "query", required = false) query: String?,
+        pageable: Pageable
+    ): ResponseEntity<Page<LookupResponse>> {
+        return ResponseEntity.ok(lookupService.getDeaconsSchoolLevels(query, pageable))
+    }
+
+    @GetMapping("/deacons-years")
+    fun getDeaconsYears(
+        @RequestParam(value = "query", required = false) query: String?,
+        pageable: Pageable
+    ): ResponseEntity<Page<LookupResponse>> {
+        return ResponseEntity.ok(lookupService.getDeaconsSchoolYears(query, pageable))
+    }
+
     @PostMapping("/ranks")
     fun createRank(@RequestBody request: RankRequest): ResponseEntity<LookupResponse> {
         return ResponseEntity.ok(lookupService.createRank(request))

@@ -37,6 +37,8 @@ interface UserRepository : JpaRepository<User, UUID> {
     fun <T> findUsersByPhone(phone: String, type: Class<T>): List<T>
     fun <T> findUsersByPhoneAndStatus(phone: String, status: UserStatus, type: Class<T>): List<T>
     fun <T> findByEmailAndStatusAndIsEmailVerifiedIsTrue(email: String, status: UserStatus, type: Class<T>): T?
+    fun countByDeaconsSchoolLevelIdAndDeletedFalse(levelId: Long): Long
+    fun countByDeaconsSchoolYearIdAndDeletedFalse(yearId: Long): Long
 
     @Query("SELECT u.id as id, u.email as email FROM User u WHERE u.id IN :userIds AND u.email IS NOT NULL")
     fun findEmailsByUserIds(@Param("userIds") userIds: Collection<UUID>): List<UserEmailProjection>
@@ -191,7 +193,13 @@ interface UserRepository : JpaRepository<User, UUID> {
                 dsr.enrolled as deaconsSchoolEnrolled,
                 dsr.paid as deaconsSchoolPaid,
                 dsr.paidAmount as deaconsSchoolPaidAmount,
-                dsr.status as deaconsSchoolStatus
+                dsr.status as deaconsSchoolStatus,
+
+                dsl.id as deaconsSchoolLevelId,
+                dsl.name as deaconsSchoolLevelName,
+                dsy.id as deaconsSchoolYearId,
+                dsy.name as deaconsSchoolYearName,
+                u.deaconsYearsCounter as deaconsYearsCounter
 
             FROM User u 
             LEFT JOIN u.actionTakenBy atb
@@ -207,6 +215,8 @@ interface UserRepository : JpaRepository<User, UUID> {
             LEFT JOIN u.makhdoomProfile mp
             LEFT JOIN mp.educationalStage ms
             LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.deaconsSchoolLevel dsl
+            LEFT JOIN u.deaconsSchoolYear dsy
             LEFT JOIN u.deaconsSchoolRecords dsr ON dsr.academicYear = :academicYear
             WHERE u.id = :id
         """
@@ -331,7 +341,13 @@ interface UserRepository : JpaRepository<User, UUID> {
                 mp.motherPhone as makhdoomMotherPhone,
                 mp.motherWhatsapp as makhdoomMotherWhatsapp,
                 mp.isFatherDeceased as makhdoomIsFatherDeceased,
-                mp.isMotherDeceased as makhdoomIsMotherDeceased
+                mp.isMotherDeceased as makhdoomIsMotherDeceased,
+
+                dsl.id as deaconsSchoolLevelId,
+                dsl.name as deaconsSchoolLevelName,
+                dsy.id as deaconsSchoolYearId,
+                dsy.name as deaconsSchoolYearName,
+                u.deaconsYearsCounter as deaconsYearsCounter
 
             FROM User u 
             LEFT JOIN u.actionTakenBy atb
@@ -347,9 +363,13 @@ interface UserRepository : JpaRepository<User, UUID> {
             LEFT JOIN u.makhdoomProfile mp
             LEFT JOIN mp.educationalStage ms
             LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.deaconsSchoolLevel dsl
+            LEFT JOIN u.deaconsSchoolYear dsy
             WHERE u.status = :status 
             AND (cast(:stageIds as string) IS NULL OR ms.id IN :stageIds OR ks.id IN :stageIds) 
             AND (cast(:yearIds as string) IS NULL OR my.id IN :yearIds OR ky.id IN :yearIds)
+            AND (cast(:deaconsSchoolLevelId as string) IS NULL OR dsl.id = :deaconsSchoolLevelId)
+            AND (cast(:deaconsSchoolYearId as string) IS NULL OR dsy.id = :deaconsSchoolYearId)
             AND (cast(:role as string) IS NULL OR u.role = :role)
             AND (cast(:search as string) IS NULL OR 
                  LOWER(CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName)) LIKE LOWER(CONCAT('%', cast(:search as string), '%')) OR 
@@ -362,9 +382,13 @@ interface UserRepository : JpaRepository<User, UUID> {
             SELECT count(u.id) FROM User u 
             LEFT JOIN u.makhdoomProfile mp 
             LEFT JOIN u.khademProfile kp 
+            LEFT JOIN u.deaconsSchoolLevel dsl
+            LEFT JOIN u.deaconsSchoolYear dsy
             WHERE u.status = :status 
             AND (cast(:stageIds as string) IS NULL OR mp.educationalStage.id IN :stageIds OR kp.educationalStage.id IN :stageIds) 
             AND (cast(:yearIds as string) IS NULL OR mp.educationalYear.id IN :yearIds OR kp.educationalYear.id IN :yearIds)
+            AND (cast(:deaconsSchoolLevelId as string) IS NULL OR dsl.id = :deaconsSchoolLevelId)
+            AND (cast(:deaconsSchoolYearId as string) IS NULL OR dsy.id = :deaconsSchoolYearId)
             AND (cast(:role as string) IS NULL OR u.role = :role)
             AND (cast(:search as string) IS NULL OR 
                  LOWER(CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName)) LIKE LOWER(CONCAT('%', cast(:search as string), '%')) OR 
@@ -378,6 +402,8 @@ interface UserRepository : JpaRepository<User, UUID> {
         @Param("status") status: UserStatus,
         @Param("stageIds") stageIds: Collection<Long>?,
         @Param("yearIds") yearIds: Collection<Long>?,
+        @Param("deaconsSchoolLevelId") deaconsSchoolLevelId: Long?,
+        @Param("deaconsSchoolYearId") deaconsSchoolYearId: Long?,
         @Param("role") role: UserRole?,
         @Param("search") search: String?,
         pageable: Pageable
@@ -629,6 +655,7 @@ interface UserRepository : JpaRepository<User, UUID> {
             SELECT 
                 u.id as id,
                 u.status as status,
+                u.role as role,
                 u.national_id as nationalId,
                 CONCAT(u.first_name, ' ', u.second_name, ' ', u.third_name, ' ', u.last_name) as fullName,
                 u.password_hash as passwordHash

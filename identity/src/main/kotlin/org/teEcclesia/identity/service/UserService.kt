@@ -50,9 +50,12 @@ import org.teEcclesia.identity.utils.formatPhone
 import org.teEcclesia.identity.entity.DeaconsSchoolRecord
 import org.teEcclesia.identity.entity.enums.DeaconsSchoolStatus
 import org.teEcclesia.identity.repository.DeaconsSchoolRecordRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
+import org.teEcclesia.identity.repository.DeaconsSchoolYearRepository
 import org.teEcclesia.identity.api.dto.response.DeaconsSchoolRecordResponse
 import org.teEcclesia.identity.api.dto.response.orEmpty
 import org.teEcclesia.identity.api.dto.response.toResponse
+import org.teEcclesia.identity.security.SecurityContextUtils
 import java.math.BigDecimal
 import java.util.*
 
@@ -72,6 +75,8 @@ class UserService(
     private val userValidationHelper: UserValidationHelper,
     private val systemSettingService: SystemSettingService,
     private val deaconsSchoolRecordRepository: DeaconsSchoolRecordRepository,
+    private val deaconsSchoolLevelRepository: DeaconsSchoolLevelRepository,
+    private val deaconsSchoolYearRepository: DeaconsSchoolYearRepository,
     @param:Value("\${storage.teEcclesia.cdn-endpoint}") private val cdnEndpoint: String,
     @param:Value("\${identity.resources.profile-image-directory}") private val profileImageDirectory: String,
     @param:Value("\${identity.resources.documents-directory}") private val documentsDirectory: String
@@ -243,46 +248,59 @@ class UserService(
     }
 
     @Transactional(readOnly = true)
-    fun getUsersByStatus(callerId: UUID, status: UserStatus, stageId: Long?, yearId: Long?, role: UserRole?, search: String?, pageable: Pageable): Page<ProfileResponse> {
-        val caller = findProfileById(callerId)
+    fun getUsersByStatus(
+        callerId: UUID,
+        status: UserStatus,
+        stageId: Long?,
+        yearId: Long?,
+        role: UserRole?,
+        search: String?,
+        pageable: Pageable,
+        deaconsSchoolLevelId: Long? = null,
+        deaconsSchoolYearId: Long? = null
+    ): Page<ProfileResponse> {
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
         var stageIdsToQuery: Collection<Long>? = if (stageId != null) listOf(stageId) else null
         var yearIdsToQuery: Collection<Long>? = if (yearId != null) listOf(yearId) else null
 
-        if (caller.role == UserRole.KHADEM) {
-            val khademProfile = caller.khademProfile
-                ?: throw UnauthorizedException("error.khadem_profile_not_found")
+        if (tokenRole != UserRole.ADMIN) {
+            val caller = findProfileById(callerId)
+            if (caller.role == UserRole.KHADEM) {
+                val khademProfile = caller.khademProfile
+                    ?: throw UnauthorizedException("error.khadem_profile_not_found")
 
-            val canApprove = khademProfile.canApproveRequests
+                val canApprove = khademProfile.canApproveRequests
 
-            if (status != UserStatus.APPROVED && !canApprove) {
-                throw UnauthorizedException("error.permission.view_unapproved")
+                if (status != UserStatus.APPROVED && !canApprove) {
+                    throw UnauthorizedException("error.permission.view_unapproved")
+                }
+
+                if (!canApprove) {
+                    val allowedStageIds = mutableSetOf<Long>()
+                    val allowedYearIds = mutableSetOf<Long>()
+
+                    allowedStageIds.add(khademProfile.educationalStage.id)
+                    khademProfile.educationalYear?.id?.let { allowedYearIds.add(it) }
+                    allowedStageIds.addAll(khademProfile.responsibleStages.map { it.id })
+                    allowedYearIds.addAll(khademProfile.responsibleYears.map { it.id })
+
+                    if (stageId != null && !allowedStageIds.contains(stageId)) {
+                        throw UnauthorizedException("error.permission.view_stage")
+                    }
+                    if (yearId != null && !allowedYearIds.contains(yearId)) {
+                        throw UnauthorizedException("error.permission.view_year")
+                    }
+
+                    if (stageId == null) {
+                        stageIdsToQuery = allowedStageIds
+                    }
+                    if (yearId == null && allowedYearIds.isNotEmpty()) {
+                        yearIdsToQuery = allowedYearIds
+                    }
+                }
+            } else if (caller.role != UserRole.ADMIN) {
+                throw UnauthorizedException("error.permission.view_users")
             }
-
-            if (!canApprove) {
-                val allowedStageIds = mutableSetOf<Long>()
-                val allowedYearIds = mutableSetOf<Long>()
-
-                allowedStageIds.add(khademProfile.educationalStage.id)
-                khademProfile.educationalYear?.id?.let { allowedYearIds.add(it) }
-                allowedStageIds.addAll(khademProfile.responsibleStages.map { it.id })
-                allowedYearIds.addAll(khademProfile.responsibleYears.map { it.id })
-
-                if (stageId != null && !allowedStageIds.contains(stageId)) {
-                    throw UnauthorizedException("error.permission.view_stage")
-                }
-                if (yearId != null && !allowedYearIds.contains(yearId)) {
-                    throw UnauthorizedException("error.permission.view_year")
-                }
-
-                if (stageId == null) {
-                    stageIdsToQuery = allowedStageIds
-                }
-                if (yearId == null && allowedYearIds.isNotEmpty()) {
-                    yearIdsToQuery = allowedYearIds
-                }
-            }
-        } else if (caller.role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.view_users")
         }
 
         val whatsappLink = getParentsWhatsAppLink()
@@ -291,6 +309,8 @@ class UserService(
             status = status,
             stageIds = stageIdsToQuery,
             yearIds = yearIdsToQuery,
+            deaconsSchoolLevelId = deaconsSchoolLevelId,
+            deaconsSchoolYearId = deaconsSchoolYearId,
             role = role,
             search = search,
             pageable = pageable
@@ -439,8 +459,10 @@ class UserService(
         image: MultipartFile? = null,
         identityDocument: MultipartFile? = null,
         ordinationCertificate: MultipartFile? = null
-    ) {
-        val caller = findById(callerId)
+    ): Unit {
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
+        val caller = if (tokenRole == UserRole.ADMIN) null else findById(callerId)
+        val isCallerAdmin = tokenRole == UserRole.ADMIN || caller?.role == UserRole.ADMIN
         val target = findById(targetUserId)
         
         if (target.isEmailVerified) {
@@ -456,15 +478,15 @@ class UserService(
             }
             
             if (request.updateProfileData.role != null && request.updateProfileData.role != target.role) {
-                if (caller.role != UserRole.ADMIN) {
+                if (!isCallerAdmin) {
                     throw UnauthorizedException("error.permission.change_roles")
                 }
                 user = user.copy(role = request.updateProfileData.role)
             }
         }
         
-        if (caller.role != UserRole.ADMIN) {
-            if (!isResponsibleFor(caller, target)) {
+        if (!isCallerAdmin) {
+            if (caller == null || !isResponsibleFor(caller, target)) {
                 throw UnauthorizedException("error.permission.edit_profile")
             }
         }
@@ -494,19 +516,45 @@ class UserService(
             identityDocumentImageUrl = finalDocumentUrl,
             ordinationProfile = user.ordinationProfile?.copy(certificateImageUrl = finalCertificateUrl)
         )
+
+        if (isCallerAdmin) {
+            val targetLevel = if (request.deleteDeaconsSchoolLevel == true) {
+                null
+            } else if (request.deaconsSchoolLevelId != null) {
+                deaconsSchoolLevelRepository.getReferenceById(request.deaconsSchoolLevelId)
+            } else {
+                user.deaconsSchoolLevel
+            }
+
+            val targetYear = if (request.deleteDeaconsSchoolYear == true) {
+                null
+            } else if (request.deaconsSchoolYearId != null) {
+                deaconsSchoolYearRepository.getReferenceById(request.deaconsSchoolYearId)
+            } else {
+                user.deaconsSchoolYear
+            }
+
+            val targetCounter = request.deaconsYearsCounter ?: user.deaconsYearsCounter
+
+            user = user.copy(
+                deaconsSchoolLevel = targetLevel,
+                deaconsSchoolYear = targetYear,
+                deaconsYearsCounter = targetCounter
+            )
+        }
         
         val code = request.customCode ?: user.code ?: userCodeGenerator.generateCode(user)
         
         val updatedUser = user.copy(
             code = code,
             actionTakenAt = Instant.now(),
-            actionTakenBy = caller
+            actionTakenBy = caller ?: userRepository.getReferenceById(callerId)
         )
         
         val savedUser = userRepository.save(updatedUser)
         
         val deaconsRecordReq = request.deaconsSchoolRecord ?: request.updateProfileData?.deaconsSchoolRecord
-        if (caller.role == UserRole.ADMIN && user.role == UserRole.MAKHDOOM && deaconsRecordReq != null) {
+        if (isCallerAdmin && user.role == UserRole.MAKHDOOM && deaconsRecordReq != null) {
             val currentYear = systemSettingService.getCurrentAcademicYear()
             val existing = deaconsSchoolRecordRepository.findByUserIdAndAcademicYear(user.id, currentYear)
             if (existing != null) {
@@ -790,10 +838,13 @@ class UserService(
 
     @Transactional
     fun updateCode(callerId: UUID, userId: UUID, newCode: String) {
-        val caller = findById(callerId)
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
         val user = findById(userId)
-        if (!isResponsibleFor(caller, user)) {
-            throw UnauthorizedException("error.permission.edit_profile")
+        if (tokenRole != UserRole.ADMIN) {
+            val caller = findById(callerId)
+            if (!isResponsibleFor(caller, user)) {
+                throw UnauthorizedException("error.permission.edit_profile")
+            }
         }
         
         val existingUser = userRepository.findByCode(newCode)
@@ -807,23 +858,26 @@ class UserService(
 
     @Transactional
     fun createMakhdoomDirectly(callerId: UUID, request: RegisterRequest, image: MultipartFile? = null, identityDocument: MultipartFile? = null) {
-        val caller = findById(callerId)
-        if (caller.role == UserRole.KHADEM) {
-            val khademProfile = caller.khademProfile
-            if (khademProfile == null || (khademProfile.responsibleStages.isEmpty() && khademProfile.responsibleYears.isEmpty())) {
-                throw UnauthorizedException("error.permission.add_student_stage")
+        val tokenRole = SecurityContextUtils.getCurrentUserRole()
+        if (tokenRole != UserRole.ADMIN) {
+            val caller = findById(callerId)
+            if (caller.role == UserRole.KHADEM) {
+                val khademProfile = caller.khademProfile
+                if (khademProfile == null || (khademProfile.responsibleStages.isEmpty() && khademProfile.responsibleYears.isEmpty())) {
+                    throw UnauthorizedException("error.permission.add_student_stage")
+                }
+                val reqStageId = request.makhdoomProfile?.educationalStageId
+                val reqYearId = request.makhdoomProfile?.educationalYearId
+                
+                val hasStage = reqStageId != null && khademProfile.responsibleStages.any { it.id == reqStageId }
+                val hasYear = reqYearId != null && khademProfile.responsibleYears.any { it.id == reqYearId }
+                
+                if (!hasStage && !hasYear) {
+                    throw UnauthorizedException("error.permission.not_responsible_stage")
+                }
+            } else if (caller.role != UserRole.ADMIN) {
+                throw UnauthorizedException("error.permission.add_student")
             }
-            val reqStageId = request.makhdoomProfile?.educationalStageId
-            val reqYearId = request.makhdoomProfile?.educationalYearId
-            
-            val hasStage = reqStageId != null && khademProfile.responsibleStages.any { it.id == reqStageId }
-            val hasYear = reqYearId != null && khademProfile.responsibleYears.any { it.id == reqYearId }
-            
-            if (!hasStage && !hasYear) {
-                throw UnauthorizedException("error.permission.not_responsible_stage")
-            }
-        } else if (caller.role != UserRole.ADMIN) {
-            throw UnauthorizedException("error.permission.add_student")
         }
 
         var confessionPriest: User? = null

@@ -7,7 +7,10 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.teEcclesia.client.TokenProvider
 import java.time.Duration
-import java.util.*
+import java.util.Base64
+import java.util.Date
+import java.util.List as JavaList
+import java.util.UUID
 import javax.crypto.SecretKey
 
 @Component
@@ -34,7 +37,20 @@ class JwtUtil(
     }
 
     override fun generateAccessToken(id: UUID): String {
-        return createToken(id, accessExpiration.toMillis(), "access")
+        return generateAccessToken(id = id, roles = emptyList())
+    }
+
+    fun generateAccessToken(id: UUID, roles: Collection<String>): String {
+        val now = Date(System.currentTimeMillis())
+        val expiry = Date(now.time + accessExpiration.toMillis())
+        return Jwts.builder()
+            .setSubject(id.toString())
+            .claim("type", "access")
+            .claim("roles", roles.toList())
+            .setIssuedAt(now)
+            .setExpiration(expiry)
+            .signWith(secretKey)
+            .compact()
     }
 
     fun generateRefreshToken(id: UUID): String {
@@ -47,13 +63,17 @@ class JwtUtil(
 
     // ================== Parsing ==================
 
+    fun parseClaimsOrThrow(token: String): Claims {
+        return Jwts.parserBuilder()
+            .setSigningKey(secretKey)
+            .build()
+            .parseClaimsJws(token)
+            .body
+    }
+
     private fun parseAllClaims(token: String) =
         try {
-            Jwts.parserBuilder()
-                .setSigningKey(secretKey)
-                .build()
-                .parseClaimsJws(token)
-                .body
+            parseClaimsOrThrow(token)
         } catch (e: Exception) {
             null
         }
@@ -65,6 +85,12 @@ class JwtUtil(
         } catch (e: IllegalArgumentException) {
             null
         }
+    }
+
+    fun extractRoles(token: String): Set<String> {
+        val claims = parseAllClaims(token) ?: return emptySet()
+        val rolesRaw = claims.get("roles", JavaList::class.java) ?: return emptySet()
+        return rolesRaw.mapNotNull { it?.toString() }.toSet()
     }
 
     // ================== Validation ==================
