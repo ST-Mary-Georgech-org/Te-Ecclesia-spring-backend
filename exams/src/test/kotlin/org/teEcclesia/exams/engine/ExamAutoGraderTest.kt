@@ -41,7 +41,9 @@ class ExamAutoGraderTest {
         isAutoGraded: Boolean = true,
         allowPartialCredit: Boolean = false,
         correctBoolean: Boolean? = null,
-        text: String = "Question"
+        text: String = "Question",
+        allowedFileTypes: String? = null,
+        maxAudioDurationSeconds: Int? = null
     ): QuestionBank {
         return QuestionBank(
             id = 1L,
@@ -53,6 +55,8 @@ class ExamAutoGraderTest {
             isAutoGraded = isAutoGraded,
             allowPartialCredit = allowPartialCredit,
             correctBoolean = correctBoolean,
+            allowedFileTypes = allowedFileTypes,
+            maxAudioDurationSeconds = maxAudioDurationSeconds,
             createdBy = user
         )
     }
@@ -156,6 +160,19 @@ class ExamAutoGraderTest {
     }
 
     @Test
+    fun `rejects empty options in MATCHING and ORDERING`() {
+        val matchingQ = q(QuestionType.MATCHING)
+        assertThrows<ExamValidationException> {
+            grader.grade(10L, user.id, aq(matchingQ), emptyRequest().copy(matchedPairs = emptyList()), emptyList(), emptyList())
+        }
+
+        val orderingQ = q(QuestionType.ORDERING)
+        assertThrows<ExamValidationException> {
+            grader.grade(10L, user.id, aq(orderingQ), emptyRequest().copy(orderedOptionIds = emptyList()), emptyList(), emptyList())
+        }
+    }
+
+    @Test
     fun `grades ORDERING accurately`() {
         val question = q(QuestionType.ORDERING, allowPartialCredit = true)
         val opts = listOf(
@@ -220,17 +237,157 @@ class ExamAutoGraderTest {
     }
 
     @Test
-    fun `rejects media answer pointing outside student submission directory`() {
+    fun `rejects media answer pointing outside student submission directory or wrong question prefix`() {
         val question = q(QuestionType.FILE_UPLOAD, isAutoGraded = false)
         assertThrows<ExamValidationException> {
             grader.grade(
                 10L,
                 user.id,
                 aq(question),
-                emptyRequest().copy(fileUrl = "exams/999/submissions/other/hack.pdf"),
+                emptyRequest().copy(fileUrl = "exams/999/submissions/other/q-1-hack.pdf"),
                 emptyList(),
                 emptyList()
             )
+        }
+        assertThrows<ExamValidationException> {
+            grader.grade(
+                10L,
+                user.id,
+                aq(question),
+                emptyRequest().copy(fileUrl = "exams/10/submissions/${user.id}/q-999-other.pdf"),
+                emptyList(),
+                emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun `validates allowedFileTypes and fileSizeBytes for FILE_UPLOAD`() {
+        val pdfOnlyQ = q(QuestionType.FILE_UPLOAD, isAutoGraded = false, allowedFileTypes = "PDF")
+        val validUrl = "exams/10/submissions/${user.id}/q-1-abc.pdf"
+
+        val validRes = grader.grade(
+            10L,
+            user.id,
+            aq(pdfOnlyQ),
+            emptyRequest().copy(fileUrl = validUrl, fileSizeBytes = 1024L),
+            emptyList(),
+            emptyList()
+        )
+        assertThat(validRes.gradingStatus).isEqualTo(AnswerGradingStatus.PENDING_MANUAL_REVIEW)
+        assertThat(validRes.fileUrl).isEqualTo(validUrl)
+
+        val wrongExtEx = assertThrows<ExamValidationException> {
+            grader.grade(
+                10L,
+                user.id,
+                aq(pdfOnlyQ),
+                emptyRequest().copy(fileUrl = "exams/10/submissions/${user.id}/q-1-abc.jpg", fileSizeBytes = 1024L),
+                emptyList(),
+                emptyList()
+            )
+        }
+        assertThat(wrongExtEx.message).isEqualTo("error.exam.invalid_file_type")
+
+        assertThrows<ExamValidationException> {
+            grader.grade(
+                10L,
+                user.id,
+                aq(pdfOnlyQ),
+                emptyRequest().copy(fileUrl = validUrl, fileSizeBytes = 0L),
+                emptyList(),
+                emptyList()
+            )
+        }
+    }
+
+    @Test
+    fun `enforces maxAudioDurationSeconds for AUDIO_RECORDING`() {
+        val audioQ = q(QuestionType.AUDIO_RECORDING, isAutoGraded = false, maxAudioDurationSeconds = 60)
+        val validUrl = "exams/10/submissions/${user.id}/q-1-rec.m4a"
+
+        val okRes = grader.grade(
+            10L,
+            user.id,
+            aq(audioQ),
+            emptyRequest().copy(fileUrl = validUrl, audioDurationSeconds = 60, fileSizeBytes = 2048L),
+            emptyList(),
+            emptyList()
+        )
+        assertThat(okRes.audioDurationSeconds).isEqualTo(60)
+
+        val exceededEx = assertThrows<ExamValidationException> {
+            grader.grade(
+                10L,
+                user.id,
+                aq(audioQ),
+                emptyRequest().copy(fileUrl = validUrl, audioDurationSeconds = 61, fileSizeBytes = 2048L),
+                emptyList(),
+                emptyList()
+            )
+        }
+        assertThat(exceededEx.message).isEqualTo("error.exam.audio_duration_exceeded")
+    }
+
+    @Test
+    fun `forcedSubmit scores missing or empty answers as zero AUTO_GRADED across all question types`() {
+        val k1 = UUID.randomUUID()
+        val matchingQ = q(QuestionType.MATCHING)
+        val matchingOpts = listOf(QuestionBankOption(1L, matchingQ, "L", matchText = "R", matchKey = k1, displayOrder = 1))
+        val orderingQ = q(QuestionType.ORDERING)
+        val orderingOpts = listOf(QuestionBankOption(1L, orderingQ, "S1", displayOrder = 1, correctOrder = 1))
+        val mcqSingleQ = q(QuestionType.MULTIPLE_CHOICE_SINGLE)
+        val mcqMultiQ = q(QuestionType.MULTIPLE_CHOICE_MULTI)
+        val mcqOpts = listOf(QuestionBankOption(1L, mcqSingleQ, "A", displayOrder = 1, isCorrect = true))
+
+        val cases = listOf(
+            q(QuestionType.ESSAY, isAutoGraded = false) to emptyList<QuestionBankOption>(),
+            q(QuestionType.SHORT_ANSWER, isAutoGraded = true) to emptyList(),
+            q(QuestionType.TRUE_FALSE, correctBoolean = true) to emptyList(),
+            mcqSingleQ to mcqOpts,
+            mcqMultiQ to mcqOpts,
+            matchingQ to matchingOpts,
+            orderingQ to orderingOpts,
+            q(QuestionType.FILL_IN_THE_BLANK, text = "In {{1}}") to emptyList(),
+            q(QuestionType.FILE_UPLOAD, isAutoGraded = false) to emptyList(),
+            q(QuestionType.AUDIO_RECORDING, isAutoGraded = false) to emptyList()
+        )
+
+        cases.forEach { (question, opts) ->
+            val result = grader.grade(
+                examId = 10L,
+                studentId = user.id,
+                attemptQuestion = aq(question),
+                request = emptyRequest(question.id),
+                options = opts,
+                acceptedAnswers = emptyList(),
+                forcedSubmit = true
+            )
+            assertThat(result.gradingStatus).isEqualTo(AnswerGradingStatus.AUTO_GRADED)
+            assertThat(result.isCorrect).isFalse()
+            assertThat(result.earnedPoints).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
+            assertThat(result.selections).isEmpty()
+        }
+    }
+
+    @Test
+    fun `ExamAllowedFileTypes validates presets and custom subsets`() {
+        assertThat(ExamAllowedFileTypes.validateAndNormalize(null)).isEqualTo("ANY")
+        assertThat(ExamAllowedFileTypes.validateAndNormalize(" image ")).isEqualTo("IMAGE")
+        assertThat(ExamAllowedFileTypes.validateAndNormalize("pdf")).isEqualTo("PDF")
+        assertThat(ExamAllowedFileTypes.validateAndNormalize("document")).isEqualTo("DOCUMENT")
+        assertThat(ExamAllowedFileTypes.validateAndNormalize(" .JPG , pdf , jpg ")).isEqualTo("jpg,pdf")
+
+        assertThat(ExamAllowedFileTypes.resolveAllowedExtensions("IMAGE")).containsExactly("jpg", "jpeg", "png", "webp")
+        assertThat(ExamAllowedFileTypes.resolveAllowedExtensions("PDF")).containsExactly("pdf")
+        assertThat(ExamAllowedFileTypes.resolveAllowedExtensions("DOCUMENT")).containsExactly("pdf", "doc", "docx")
+        assertThat(ExamAllowedFileTypes.resolveAllowedExtensions("jpg,pdf")).containsExactly("jpg", "jpeg", "pdf")
+
+        assertThrows<ExamValidationException> {
+            ExamAllowedFileTypes.validateAndNormalize("exe")
+        }
+        assertThrows<ExamValidationException> {
+            ExamAllowedFileTypes.resolveAllowedExtensions("pdf,html")
         }
     }
 }

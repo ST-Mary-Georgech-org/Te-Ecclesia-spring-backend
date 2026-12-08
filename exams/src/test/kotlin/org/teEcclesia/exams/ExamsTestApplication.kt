@@ -10,8 +10,8 @@ import org.teEcclesia.storage.service.ExamMediaStorageService
 
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@EntityScan(basePackages = ["org.teEcclesia.exams.entity", "org.teEcclesia.identity.entity"])
-@EnableJpaRepositories(basePackages = ["org.teEcclesia.exams.repository", "org.teEcclesia.identity.repository"])
+@EntityScan(basePackages = ["org.teEcclesia.exams.entity", "org.teEcclesia.identity.entity", "org.teEcclesia.identity.attendance.entity"])
+@EnableJpaRepositories(basePackages = ["org.teEcclesia.exams.repository", "org.teEcclesia.identity.repository", "org.teEcclesia.identity.attendance.repository"])
 @ComponentScan(basePackages = ["org.teEcclesia.exams.engine", "org.teEcclesia.exams.service"])
 class ExamsTestApplication {
 

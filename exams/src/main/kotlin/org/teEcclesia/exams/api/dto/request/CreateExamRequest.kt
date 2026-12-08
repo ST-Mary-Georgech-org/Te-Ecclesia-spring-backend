@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
 import java.math.BigDecimal
 import java.time.Instant
+import java.util.UUID
 
 data class CreateExamRequest(
     val levelId: Long,
@@ -30,5 +31,9 @@ data class CreateExamRequest(
     val blueprintRules: List<CreateBlueprintRuleRequest>,
 
     @field:Valid
-    val pinnedQuestions: List<CreatePinnedQuestionRequest>
+    val pinnedQuestions: List<CreatePinnedQuestionRequest>,
+
+    val blockedUserIds: List<UUID>,
+    val minAttendancePercentage: Int?,
+    val attendanceEventIds: List<Long>
 )

@@ -19,10 +19,14 @@ import org.teEcclesia.exams.entity.QuestionBank
 import org.teEcclesia.exams.entity.QuestionBankAcceptedAnswer
 import org.teEcclesia.exams.entity.QuestionBankOption
 import org.teEcclesia.exams.entity.QuestionTopic
+import org.teEcclesia.exams.entity.QuestionTopicLesson
 import org.teEcclesia.exams.entity.UserTestHelper
 import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.exception.QuestionTopicAlreadyExistsException
+import org.teEcclesia.exams.exception.QuestionTopicInUseException
+import org.teEcclesia.exams.exception.QuestionTopicLessonInUseException
 import org.teEcclesia.exams.repository.ExamAttemptQuestionRepository
 import org.teEcclesia.exams.repository.ExamBlueprintRuleRepository
 import org.teEcclesia.exams.repository.ExamPinnedQuestionRepository
@@ -30,6 +34,7 @@ import org.teEcclesia.exams.repository.ExamRepository
 import org.teEcclesia.exams.repository.QuestionBankAcceptedAnswerRepository
 import org.teEcclesia.exams.repository.QuestionBankOptionRepository
 import org.teEcclesia.exams.repository.QuestionBankRepository
+import org.teEcclesia.exams.repository.QuestionTopicLessonRepository
 import org.teEcclesia.exams.repository.QuestionTopicRepository
 import org.teEcclesia.exams.service.AdminQuestionBankService
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
@@ -42,6 +47,7 @@ class AdminQuestionBankServiceTest {
     private val levelRepository: DeaconsSchoolLevelRepository = mockk()
     private val userRepository: UserRepository = mockk()
     private val topicRepository: QuestionTopicRepository = mockk()
+    private val topicLessonRepository: QuestionTopicLessonRepository = mockk()
     private val bankRepository: QuestionBankRepository = mockk()
     private val optionRepository: QuestionBankOptionRepository = mockk()
     private val acceptedAnswerRepository: QuestionBankAcceptedAnswerRepository = mockk()
@@ -60,6 +66,7 @@ class AdminQuestionBankServiceTest {
             levelRepository = levelRepository,
             userRepository = userRepository,
             questionTopicRepository = topicRepository,
+            questionTopicLessonRepository = topicLessonRepository,
             questionBankRepository = bankRepository,
             questionBankOptionRepository = optionRepository,
             questionBankAcceptedAnswerRepository = acceptedAnswerRepository,
@@ -102,6 +109,7 @@ class AdminQuestionBankServiceTest {
             levelId = 1L,
             request = SaveBankQuestionRequest(
                 topicId = null,
+                lessonId = null,
                 questionType = QuestionType.SHORT_ANSWER,
                 difficulty = QuestionDifficulty.EASY,
                 questionText = "ما هو أول شهر قبطي؟",
@@ -114,6 +122,7 @@ class AdminQuestionBankServiceTest {
                 correctBoolean = null,
                 caseSensitive = false,
                 normalizeArabic = true,
+                normalizeCopticDiacritics = true,
                 allowedFileTypes = null,
                 maxAudioDurationSeconds = null,
                 options = emptyList(),
@@ -161,6 +170,7 @@ class AdminQuestionBankServiceTest {
             questionId = 10L,
             request = SaveBankQuestionRequest(
                 topicId = null,
+                lessonId = null,
                 questionType = QuestionType.TRUE_FALSE,
                 difficulty = QuestionDifficulty.HARD,
                 questionText = "Updated",
@@ -173,6 +183,7 @@ class AdminQuestionBankServiceTest {
                 correctBoolean = false,
                 caseSensitive = false,
                 normalizeArabic = true,
+                normalizeCopticDiacritics = true,
                 allowedFileTypes = null,
                 maxAudioDurationSeconds = null,
                 options = emptyList(),
@@ -189,20 +200,109 @@ class AdminQuestionBankServiceTest {
     }
 
     @Test
-    fun `deleteTopic clears all references before deleting topic`() {
+    fun `deleteTopic clears non-blueprint references when topic is not in use`() {
         val level = DeaconsSchoolLevel(1L, "Level 1")
         val topic = QuestionTopic(5L, level, "طقس")
         every { topicRepository.findByIdAndLevelId(5L, 1L) } returns topic
+        every { blueprintRuleRepository.existsByTopicId(5L) } returns false
         every { bankRepository.clearTopicReference(5L) } just runs
+        every { topicLessonRepository.deleteByTopicId(5L) } just runs
         every { examRepository.clearDefaultTopicReference(5L) } just runs
-        every { blueprintRuleRepository.clearTopicReference(5L) } just runs
         every { topicRepository.delete(topic) } just runs
 
         service.deleteTopic(1L, 5L)
 
         verify(exactly = 1) { bankRepository.clearTopicReference(5L) }
+        verify(exactly = 1) { topicLessonRepository.deleteByTopicId(5L) }
         verify(exactly = 1) { examRepository.clearDefaultTopicReference(5L) }
-        verify(exactly = 1) { blueprintRuleRepository.clearTopicReference(5L) }
         verify(exactly = 1) { topicRepository.delete(topic) }
+    }
+
+    @Test
+    fun `deleteTopic throws QuestionTopicInUseException when referenced by blueprint rule`() {
+        val level = DeaconsSchoolLevel(1L, "Level 1")
+        val topic = QuestionTopic(5L, level, "طقس")
+        every { topicRepository.findByIdAndLevelId(5L, 1L) } returns topic
+        every { blueprintRuleRepository.existsByTopicId(5L) } returns true
+
+        assertThrows<QuestionTopicInUseException> {
+            service.deleteTopic(1L, 5L)
+        }
+    }
+
+    @Test
+    fun `deleteTopicLesson throws QuestionTopicLessonInUseException when referenced by blueprint rule`() {
+        val level = DeaconsSchoolLevel(1L, "Level 1")
+        val topic = QuestionTopic(5L, level, "طقس")
+        val lesson = QuestionTopicLesson(9L, topic, 1, "Lesson 1")
+        every { topicRepository.findByIdAndLevelId(5L, 1L) } returns topic
+        every { topicLessonRepository.findByIdAndTopicId(9L, 5L) } returns lesson
+        every { blueprintRuleRepository.existsByLessonId(9L) } returns true
+
+        assertThrows<QuestionTopicLessonInUseException> {
+            service.deleteTopicLesson(1L, 5L, 9L)
+        }
+    }
+
+    @Test
+    fun `createQuestion rejects blank questionText and invalid allowedFileTypes`() {
+        val admin = UserTestHelper.adminUser()
+        every { levelRepository.existsById(1L) } returns true
+
+        assertThrows<ExamValidationException> {
+            service.createQuestion(
+                creatorId = admin.id,
+                levelId = 1L,
+                request = SaveBankQuestionRequest(
+                    topicId = null,
+                    lessonId = null,
+                    questionType = QuestionType.ESSAY,
+                    difficulty = QuestionDifficulty.EASY,
+                    questionText = "   ",
+                    basePoints = BigDecimal.ONE,
+                    hint = null,
+                    imageUrl = null,
+                    isAutoGraded = false,
+                    shuffleOptions = false,
+                    allowPartialCredit = false,
+                    correctBoolean = null,
+                    caseSensitive = false,
+                    normalizeArabic = true,
+                normalizeCopticDiacritics = true,
+                    allowedFileTypes = null,
+                    maxAudioDurationSeconds = null,
+                    options = emptyList(),
+                    acceptedAnswers = emptyList()
+                )
+            )
+        }
+
+        assertThrows<ExamValidationException> {
+            service.createQuestion(
+                creatorId = admin.id,
+                levelId = 1L,
+                request = SaveBankQuestionRequest(
+                    topicId = null,
+                    lessonId = null,
+                    questionType = QuestionType.FILE_UPLOAD,
+                    difficulty = QuestionDifficulty.EASY,
+                    questionText = "Upload file",
+                    basePoints = BigDecimal.ONE,
+                    hint = null,
+                    imageUrl = null,
+                    isAutoGraded = false,
+                    shuffleOptions = false,
+                    allowPartialCredit = false,
+                    correctBoolean = null,
+                    caseSensitive = false,
+                    normalizeArabic = true,
+                normalizeCopticDiacritics = true,
+                    allowedFileTypes = "exe,bat",
+                    maxAudioDurationSeconds = null,
+                    options = emptyList(),
+                    acceptedAnswers = emptyList()
+                )
+            )
+        }
     }
 }

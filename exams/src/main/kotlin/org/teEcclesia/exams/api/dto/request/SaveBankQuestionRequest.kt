@@ -10,6 +10,7 @@ import java.math.BigDecimal
 
 data class SaveBankQuestionRequest(
     val topicId: Long?,
+    val lessonId: Long?,
     val questionType: QuestionType,
     val difficulty: QuestionDifficulty,
 
@@ -29,6 +30,7 @@ data class SaveBankQuestionRequest(
     val correctBoolean: Boolean?,
     val caseSensitive: Boolean,
     val normalizeArabic: Boolean,
+    val normalizeCopticDiacritics: Boolean,
     val allowedFileTypes: String?,
     val maxAudioDurationSeconds: Int?,
 

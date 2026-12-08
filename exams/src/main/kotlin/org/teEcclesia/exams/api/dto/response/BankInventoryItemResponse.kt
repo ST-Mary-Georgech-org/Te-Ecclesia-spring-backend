@@ -5,6 +5,7 @@ import org.teEcclesia.exams.entity.enums.QuestionType
 
 data class BankInventoryItemResponse(
     val topicId: Long?,
+    val lessonId: Long?,
     val questionType: QuestionType,
     val difficulty: QuestionDifficulty,
     val count: Int

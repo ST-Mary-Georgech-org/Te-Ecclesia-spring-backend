@@ -12,5 +12,6 @@ data class StudentExamSummaryResponse(
     val startAt: Instant,
     val endAt: Instant,
     val status: StudentExamStatus,
-    val questionCount: Int
+    val questionCount: Int,
+    val blockInfo: StudentExamBlockInfoResponse?
 )

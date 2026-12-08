@@ -18,12 +18,15 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
 import org.teEcclesia.exams.api.dto.request.CreateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.request.CreateTopicLessonRequest
 import org.teEcclesia.exams.api.dto.request.SaveBankQuestionRequest
 import org.teEcclesia.exams.api.dto.request.UpdateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.request.UpdateTopicLessonRequest
 import org.teEcclesia.exams.api.dto.response.AdminBankQuestionDetailResponse
 import org.teEcclesia.exams.api.dto.response.AdminBankQuestionSummaryResponse
 import org.teEcclesia.exams.api.dto.response.BankInventoryItemResponse
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
+import org.teEcclesia.exams.api.dto.response.QuestionTopicLessonResponse
 import org.teEcclesia.exams.api.dto.response.QuestionTopicResponse
 import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
@@ -70,10 +73,40 @@ class AdminQuestionBankController(
         return ResponseEntity.noContent().build()
     }
 
+    @PostMapping("/levels/{levelId}/topics/{topicId}/lessons")
+    fun createTopicLesson(
+        @PathVariable levelId: Long,
+        @PathVariable topicId: Long,
+        @Valid @RequestBody request: CreateTopicLessonRequest
+    ): ResponseEntity<QuestionTopicLessonResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.createTopicLesson(levelId, topicId, request))
+    }
+
+    @PutMapping("/levels/{levelId}/topics/{topicId}/lessons/{lessonId}")
+    fun updateTopicLesson(
+        @PathVariable levelId: Long,
+        @PathVariable topicId: Long,
+        @PathVariable lessonId: Long,
+        @Valid @RequestBody request: UpdateTopicLessonRequest
+    ): ResponseEntity<QuestionTopicLessonResponse> {
+        return ResponseEntity.ok(adminQuestionBankService.updateTopicLesson(levelId, topicId, lessonId, request))
+    }
+
+    @DeleteMapping("/levels/{levelId}/topics/{topicId}/lessons/{lessonId}")
+    fun deleteTopicLesson(
+        @PathVariable levelId: Long,
+        @PathVariable topicId: Long,
+        @PathVariable lessonId: Long
+    ): ResponseEntity<Unit> {
+        adminQuestionBankService.deleteTopicLesson(levelId, topicId, lessonId)
+        return ResponseEntity.noContent().build()
+    }
+
     @GetMapping("/levels/{levelId}/bank")
     fun getBankQuestions(
         @PathVariable levelId: Long,
         @RequestParam(required = false) topicId: Long?,
+        @RequestParam(required = false) lessonId: Long?,
         @RequestParam(required = false) questionType: QuestionType?,
         @RequestParam(required = false) difficulty: QuestionDifficulty?,
         @RequestParam(required = false) search: String?,
@@ -83,6 +116,7 @@ class AdminQuestionBankController(
             adminQuestionBankService.getBankQuestions(
                 levelId = levelId,
                 topicId = topicId,
+                lessonId = lessonId,
                 questionType = questionType,
                 difficulty = difficulty,
                 search = search,

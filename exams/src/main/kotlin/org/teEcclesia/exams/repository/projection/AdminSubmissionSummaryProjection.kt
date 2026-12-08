@@ -1,6 +1,7 @@
 package org.teEcclesia.exams.repository.projection
 
 import org.teEcclesia.exams.entity.enums.AppFlavor
+import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import java.math.BigDecimal
 import java.time.Instant
@@ -18,4 +19,5 @@ interface AdminSubmissionSummaryProjection {
     fun getTotalScore(): BigDecimal?
     fun getMaxPossibleScore(): BigDecimal
     fun getAppFlavor(): AppFlavor
+    fun getSubmissionReason(): ExamSubmissionReason
 }

@@ -75,7 +75,10 @@ data class Exam(
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_id", nullable = false)
-    val createdBy: User
+    val createdBy: User,
+
+    @Column(name = "min_attendance_percentage", nullable = true)
+    val minAttendancePercentage: Int? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

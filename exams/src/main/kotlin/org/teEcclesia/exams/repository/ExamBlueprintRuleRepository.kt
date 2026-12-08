@@ -10,8 +10,18 @@ import org.teEcclesia.exams.repository.projection.ExamCountProjection
 
 interface ExamBlueprintRuleRepository : JpaRepository<ExamBlueprintRule, Long> {
 
-    @EntityGraph(attributePaths = ["topic"])
+    @EntityGraph(attributePaths = ["topic", "lessons"])
     fun findByExamIdOrderByDisplayOrderAsc(examId: Long): List<ExamBlueprintRule>
+
+    fun existsByTopicId(topicId: Long): Boolean
+
+    @Query("""
+        SELECT CASE WHEN COUNT(r) > 0 THEN true ELSE false END
+        FROM ExamBlueprintRule r
+        JOIN r.lessons l
+        WHERE l.id = :lessonId
+    """)
+    fun existsByLessonId(@Param("lessonId") lessonId: Long): Boolean
 
     @Query("""
         SELECT r.exam.id AS examId, COALESCE(SUM(r.questionCount), 0L) AS countValue
@@ -24,4 +34,29 @@ interface ExamBlueprintRuleRepository : JpaRepository<ExamBlueprintRule, Long> {
     @Modifying
     @Query("UPDATE ExamBlueprintRule r SET r.topic = null WHERE r.topic.id = :topicId")
     fun clearTopicReference(@Param("topicId") topicId: Long)
+
+    @Modifying
+    @Query(
+        value = "DELETE FROM exams.exam_blueprint_rule_lessons WHERE lesson_id = :lessonId",
+        nativeQuery = true
+    )
+    fun deleteLessonLinksByLessonId(@Param("lessonId") lessonId: Long)
+
+    @Modifying
+    @Query(
+        value = "DELETE FROM exams.exam_blueprint_rule_lessons WHERE lesson_id IN (SELECT id FROM exams.question_topic_lessons WHERE topic_id = :topicId)",
+        nativeQuery = true
+    )
+    fun deleteLessonLinksByTopicId(@Param("topicId") topicId: Long)
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(
+        value = "DELETE FROM exams.exam_blueprint_rule_lessons WHERE rule_id IN (SELECT id FROM exams.exam_blueprint_rules WHERE exam_id = :examId)",
+        nativeQuery = true
+    )
+    fun deleteLessonLinksByExamId(@Param("examId") examId: Long)
+
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("DELETE FROM ExamBlueprintRule r WHERE r.exam.id = :examId")
+    fun deleteByExamId(@Param("examId") examId: Long)
 }

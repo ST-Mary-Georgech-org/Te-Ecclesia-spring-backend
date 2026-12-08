@@ -6,27 +6,36 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.web.multipart.MultipartFile
 import org.teEcclesia.exams.api.dto.request.CreateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.request.CreateTopicLessonRequest
 import org.teEcclesia.exams.api.dto.request.SaveBankQuestionAcceptedAnswerRequest
 import org.teEcclesia.exams.api.dto.request.SaveBankQuestionOptionRequest
 import org.teEcclesia.exams.api.dto.request.SaveBankQuestionRequest
 import org.teEcclesia.exams.api.dto.request.UpdateQuestionTopicRequest
+import org.teEcclesia.exams.api.dto.request.UpdateTopicLessonRequest
 import org.teEcclesia.exams.api.dto.response.AdminBankAcceptedAnswerResponse
 import org.teEcclesia.exams.api.dto.response.AdminBankQuestionDetailResponse
 import org.teEcclesia.exams.api.dto.response.AdminBankQuestionOptionResponse
 import org.teEcclesia.exams.api.dto.response.AdminBankQuestionSummaryResponse
 import org.teEcclesia.exams.api.dto.response.BankInventoryItemResponse
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
+import org.teEcclesia.exams.api.dto.response.QuestionTopicLessonResponse
 import org.teEcclesia.exams.api.dto.response.QuestionTopicResponse
+import org.teEcclesia.exams.engine.ExamAllowedFileTypes
 import org.teEcclesia.exams.engine.TextNormalizer
 import org.teEcclesia.exams.entity.QuestionBank
 import org.teEcclesia.exams.entity.QuestionBankAcceptedAnswer
 import org.teEcclesia.exams.entity.QuestionBankOption
 import org.teEcclesia.exams.entity.QuestionTopic
+import org.teEcclesia.exams.entity.QuestionTopicLesson
 import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.exception.BankQuestionNotFoundException
 import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.exception.QuestionTopicAlreadyExistsException
+import org.teEcclesia.exams.exception.QuestionTopicInUseException
+import org.teEcclesia.exams.exception.QuestionTopicLessonAlreadyExistsException
+import org.teEcclesia.exams.exception.QuestionTopicLessonInUseException
+import org.teEcclesia.exams.exception.QuestionTopicLessonNotFoundException
 import org.teEcclesia.exams.exception.QuestionTopicNotFoundException
 import org.teEcclesia.exams.repository.ExamAttemptQuestionRepository
 import org.teEcclesia.exams.repository.ExamBlueprintRuleRepository
@@ -35,6 +44,7 @@ import org.teEcclesia.exams.repository.ExamRepository
 import org.teEcclesia.exams.repository.QuestionBankAcceptedAnswerRepository
 import org.teEcclesia.exams.repository.QuestionBankOptionRepository
 import org.teEcclesia.exams.repository.QuestionBankRepository
+import org.teEcclesia.exams.repository.QuestionTopicLessonRepository
 import org.teEcclesia.exams.repository.QuestionTopicRepository
 import org.teEcclesia.identity.exception.ResourceNotFoundException
 import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
@@ -50,6 +60,7 @@ class AdminQuestionBankService(
     private val levelRepository: DeaconsSchoolLevelRepository,
     private val userRepository: UserRepository,
     private val questionTopicRepository: QuestionTopicRepository,
+    private val questionTopicLessonRepository: QuestionTopicLessonRepository,
     private val questionBankRepository: QuestionBankRepository,
     private val questionBankOptionRepository: QuestionBankOptionRepository,
     private val questionBankAcceptedAnswerRepository: QuestionBankAcceptedAnswerRepository,
@@ -64,11 +75,22 @@ class AdminQuestionBankService(
     @Transactional(readOnly = true)
     fun getTopics(levelId: Long): List<QuestionTopicResponse> {
         ensureLevelExists(levelId)
-        return questionTopicRepository.findByLevelIdOrderByNameAsc(levelId).map {
+        val topics = questionTopicRepository.findByLevelIdOrderByNameAsc(levelId)
+        val topicIds = topics.map { it.id }
+        val lessonsByTopicId = if (topicIds.isEmpty()) {
+            emptyMap()
+        } else {
+            questionTopicLessonRepository.findByTopicIdInOrderByTopicIdAscLessonNumberAsc(topicIds)
+                .groupBy { it.topic.id }
+        }
+        return topics.map { topic ->
             QuestionTopicResponse(
-                id = it.id,
+                id = topic.id,
                 levelId = levelId,
-                name = it.name
+                name = topic.name,
+                lessons = lessonsByTopicId[topic.id].orEmpty().map { lesson ->
+                    toLessonResponse(lesson)
+                }
             )
         }
     }
@@ -89,7 +111,8 @@ class AdminQuestionBankService(
         return QuestionTopicResponse(
             id = saved.id,
             levelId = levelId,
-            name = saved.name
+            name = saved.name,
+            lessons = emptyList()
         )
     }
 
@@ -102,10 +125,13 @@ class AdminQuestionBankService(
             throw QuestionTopicAlreadyExistsException()
         }
         val saved = questionTopicRepository.save(topic.copy(name = trimmedName))
+        val lessons = questionTopicLessonRepository.findByTopicIdOrderByLessonNumberAsc(topicId)
+            .map { toLessonResponse(it) }
         return QuestionTopicResponse(
             id = saved.id,
             levelId = levelId,
-            name = saved.name
+            name = saved.name,
+            lessons = lessons
         )
     }
 
@@ -113,16 +139,77 @@ class AdminQuestionBankService(
     fun deleteTopic(levelId: Long, topicId: Long) {
         val topic = questionTopicRepository.findByIdAndLevelId(topicId, levelId)
             ?: throw QuestionTopicNotFoundException()
+        if (examBlueprintRuleRepository.existsByTopicId(topicId)) {
+            throw QuestionTopicInUseException()
+        }
         questionBankRepository.clearTopicReference(topicId)
+        questionTopicLessonRepository.deleteByTopicId(topicId)
         examRepository.clearDefaultTopicReference(topicId)
-        examBlueprintRuleRepository.clearTopicReference(topicId)
         questionTopicRepository.delete(topic)
+    }
+
+    @Transactional
+    fun createTopicLesson(
+        levelId: Long,
+        topicId: Long,
+        request: CreateTopicLessonRequest
+    ): QuestionTopicLessonResponse {
+        val topic = questionTopicRepository.findByIdAndLevelId(topicId, levelId)
+            ?: throw QuestionTopicNotFoundException()
+        if (questionTopicLessonRepository.existsByTopicIdAndLessonNumber(topicId, request.lessonNumber)) {
+            throw QuestionTopicLessonAlreadyExistsException()
+        }
+        val saved = questionTopicLessonRepository.save(
+            QuestionTopicLesson(
+                topic = topic,
+                lessonNumber = request.lessonNumber,
+                title = request.title?.trim()?.ifEmpty { null }
+            )
+        )
+        return toLessonResponse(saved)
+    }
+
+    @Transactional
+    fun updateTopicLesson(
+        levelId: Long,
+        topicId: Long,
+        lessonId: Long,
+        request: UpdateTopicLessonRequest
+    ): QuestionTopicLessonResponse {
+        questionTopicRepository.findByIdAndLevelId(topicId, levelId)
+            ?: throw QuestionTopicNotFoundException()
+        val lesson = questionTopicLessonRepository.findByIdAndTopicId(lessonId, topicId)
+            ?: throw QuestionTopicLessonNotFoundException()
+        if (questionTopicLessonRepository.existsByTopicIdAndLessonNumberAndIdNot(topicId, request.lessonNumber, lessonId)) {
+            throw QuestionTopicLessonAlreadyExistsException()
+        }
+        val saved = questionTopicLessonRepository.save(
+            lesson.copy(
+                lessonNumber = request.lessonNumber,
+                title = request.title?.trim()?.ifEmpty { null }
+            )
+        )
+        return toLessonResponse(saved)
+    }
+
+    @Transactional
+    fun deleteTopicLesson(levelId: Long, topicId: Long, lessonId: Long) {
+        questionTopicRepository.findByIdAndLevelId(topicId, levelId)
+            ?: throw QuestionTopicNotFoundException()
+        val lesson = questionTopicLessonRepository.findByIdAndTopicId(lessonId, topicId)
+            ?: throw QuestionTopicLessonNotFoundException()
+        if (examBlueprintRuleRepository.existsByLessonId(lessonId)) {
+            throw QuestionTopicLessonInUseException()
+        }
+        questionBankRepository.clearLessonReference(lessonId)
+        questionTopicLessonRepository.delete(lesson)
     }
 
     @Transactional(readOnly = true)
     fun getBankQuestions(
         levelId: Long,
         topicId: Long?,
+        lessonId: Long?,
         questionType: QuestionType?,
         difficulty: QuestionDifficulty?,
         search: String?,
@@ -133,6 +220,7 @@ class AdminQuestionBankService(
         return questionBankRepository.findBankPage(
             levelId = levelId,
             topicId = topicId,
+            lessonId = lessonId,
             questionType = questionType,
             difficulty = difficulty,
             searchPattern = searchPattern,
@@ -143,6 +231,9 @@ class AdminQuestionBankService(
                 levelId = levelId,
                 topicId = question.topic?.id,
                 topicName = question.topic?.name,
+                lessonId = question.lesson?.id,
+                lessonNumber = question.lesson?.lessonNumber,
+                lessonTitle = question.lesson?.title,
                 questionType = question.questionType,
                 difficulty = question.difficulty,
                 questionText = question.questionText,
@@ -162,6 +253,7 @@ class AdminQuestionBankService(
         return questionBankRepository.getBankInventory(levelId).map { projection ->
             BankInventoryItemResponse(
                 topicId = projection.getTopicId(),
+                lessonId = projection.getLessonId(),
                 questionType = projection.getQuestionType(),
                 difficulty = projection.getDifficulty(),
                 count = projection.getQuestionCount().toInt()
@@ -186,6 +278,7 @@ class AdminQuestionBankService(
     ): AdminBankQuestionDetailResponse {
         ensureLevelExists(levelId)
         val topic = resolveTopic(levelId, request.topicId)
+        val lesson = resolveLesson(topic, request.lessonId)
         validateQuestionPayload(request)
 
         val now = Instant.now()
@@ -195,6 +288,7 @@ class AdminQuestionBankService(
             QuestionBank(
                 level = levelRepository.getReferenceById(levelId),
                 topic = topic,
+                lesson = lesson,
                 questionType = request.questionType,
                 difficulty = request.difficulty,
                 questionText = request.questionText.trim(),
@@ -207,8 +301,9 @@ class AdminQuestionBankService(
                 correctBoolean = if (request.questionType == QuestionType.TRUE_FALSE) request.correctBoolean else null,
                 caseSensitive = request.caseSensitive,
                 normalizeArabic = request.normalizeArabic,
+                normalizeCopticDiacritics = request.normalizeCopticDiacritics,
                 allowedFileTypes = if (request.questionType == QuestionType.FILE_UPLOAD) {
-                    request.allowedFileTypes?.trim()?.ifEmpty { "ANY" } ?: "ANY"
+                    ExamAllowedFileTypes.validateAndNormalize(request.allowedFileTypes)
                 } else {
                     null
                 },
@@ -233,6 +328,7 @@ class AdminQuestionBankService(
             isAutoGraded = effectiveAutoGraded,
             caseSensitive = request.caseSensitive,
             normalizeArabic = request.normalizeArabic,
+            normalizeCopticDiacritics = request.normalizeCopticDiacritics,
             acceptedAnswers = request.acceptedAnswers
         )
         return toDetailResponse(savedQuestion, savedOptions, savedAccepted)
@@ -252,6 +348,7 @@ class AdminQuestionBankService(
 
         val levelId = existing.level.id
         val topic = resolveTopic(levelId, request.topicId)
+        val lesson = resolveLesson(topic, request.lessonId)
         validateQuestionPayload(request)
 
         val now = Instant.now()
@@ -266,6 +363,7 @@ class AdminQuestionBankService(
             questionBankRepository.save(
                 existing.copy(
                     topic = topic,
+                    lesson = lesson,
                     questionType = request.questionType,
                     difficulty = request.difficulty,
                     questionText = request.questionText.trim(),
@@ -278,8 +376,9 @@ class AdminQuestionBankService(
                     correctBoolean = if (request.questionType == QuestionType.TRUE_FALSE) request.correctBoolean else null,
                     caseSensitive = request.caseSensitive,
                     normalizeArabic = request.normalizeArabic,
+                    normalizeCopticDiacritics = request.normalizeCopticDiacritics,
                     allowedFileTypes = if (request.questionType == QuestionType.FILE_UPLOAD) {
-                        request.allowedFileTypes?.trim()?.ifEmpty { "ANY" } ?: "ANY"
+                        ExamAllowedFileTypes.validateAndNormalize(request.allowedFileTypes)
                     } else {
                         null
                     },
@@ -297,6 +396,7 @@ class AdminQuestionBankService(
                 QuestionBank(
                     level = levelRepository.getReferenceById(levelId),
                     topic = topic,
+                    lesson = lesson,
                     questionType = request.questionType,
                     difficulty = request.difficulty,
                     questionText = request.questionText.trim(),
@@ -309,8 +409,9 @@ class AdminQuestionBankService(
                     correctBoolean = if (request.questionType == QuestionType.TRUE_FALSE) request.correctBoolean else null,
                     caseSensitive = request.caseSensitive,
                     normalizeArabic = request.normalizeArabic,
+                    normalizeCopticDiacritics = request.normalizeCopticDiacritics,
                     allowedFileTypes = if (request.questionType == QuestionType.FILE_UPLOAD) {
-                        request.allowedFileTypes?.trim()?.ifEmpty { "ANY" } ?: "ANY"
+                        ExamAllowedFileTypes.validateAndNormalize(request.allowedFileTypes)
                     } else {
                         null
                     },
@@ -336,6 +437,7 @@ class AdminQuestionBankService(
             isAutoGraded = effectiveAutoGraded,
             caseSensitive = request.caseSensitive,
             normalizeArabic = request.normalizeArabic,
+            normalizeCopticDiacritics = request.normalizeCopticDiacritics,
             acceptedAnswers = request.acceptedAnswers
         )
         return toDetailResponse(targetQuestion, savedOptions, savedAccepted)
@@ -389,7 +491,28 @@ class AdminQuestionBankService(
             ?: throw QuestionTopicNotFoundException()
     }
 
+    private fun resolveLesson(topic: QuestionTopic?, lessonId: Long?): QuestionTopicLesson? {
+        if (lessonId == null) return null
+        if (topic == null) {
+            throw ExamValidationException("error.exam.lesson_requires_topic")
+        }
+        return questionTopicLessonRepository.findByIdAndTopicId(lessonId, topic.id)
+            ?: throw QuestionTopicLessonNotFoundException()
+    }
+
+    private fun toLessonResponse(lesson: QuestionTopicLesson): QuestionTopicLessonResponse {
+        return QuestionTopicLessonResponse(
+            id = lesson.id,
+            topicId = lesson.topic.id,
+            lessonNumber = lesson.lessonNumber,
+            title = lesson.title
+        )
+    }
+
     private fun validateQuestionPayload(request: SaveBankQuestionRequest) {
+        if (request.questionText.isBlank()) {
+            throw ExamValidationException("error.exam.invalid_question_text")
+        }
         if (request.basePoints <= BigDecimal.ZERO) {
             throw ExamValidationException("error.exam.invalid_base_points")
         }
@@ -434,8 +557,15 @@ class AdminQuestionBankService(
             }
             QuestionType.SHORT_ANSWER -> {
                 if (request.isAutoGraded) {
-                    val hasValidAnswer = request.acceptedAnswers.any {
-                        it.blankIndex == 0 && it.acceptedText.isNotBlank()
+                    val hasValidAnswer = request.acceptedAnswers.any { ans ->
+                        ans.blankIndex == 0 &&
+                            ans.acceptedText.isNotBlank() &&
+                            textNormalizer.normalize(
+                                raw = ans.acceptedText.trim(),
+                                caseSensitive = request.caseSensitive,
+                                normalizeArabic = request.normalizeArabic,
+                                normalizeCopticDiacritics = request.normalizeCopticDiacritics
+                            ).isNotBlank()
                     }
                     if (!hasValidAnswer) {
                         throw ExamValidationException("error.exam.invalid_accepted_answers")
@@ -447,9 +577,21 @@ class AdminQuestionBankService(
                 if (blankIndices.isEmpty() || blankIndices != (1..blankIndices.size).toList()) {
                     throw ExamValidationException("error.exam.invalid_fill_blanks")
                 }
+                val blankIndexSet = blankIndices.toSet()
+                if (request.acceptedAnswers.any { it.acceptedText.isNotBlank() && it.blankIndex !in blankIndexSet }) {
+                    throw ExamValidationException("error.exam.invalid_fill_blanks")
+                }
                 if (request.isAutoGraded) {
                     val answersByBlank = request.acceptedAnswers
-                        .filter { it.acceptedText.isNotBlank() }
+                        .filter { ans ->
+                            ans.acceptedText.isNotBlank() &&
+                                textNormalizer.normalize(
+                                    raw = ans.acceptedText.trim(),
+                                    caseSensitive = request.caseSensitive,
+                                    normalizeArabic = request.normalizeArabic,
+                                    normalizeCopticDiacritics = request.normalizeCopticDiacritics
+                                ).isNotBlank()
+                        }
                         .groupBy { it.blankIndex }
                     val allCovered = blankIndices.all { !answersByBlank[it].isNullOrEmpty() }
                     if (!allCovered) {
@@ -459,11 +601,14 @@ class AdminQuestionBankService(
             }
             QuestionType.AUDIO_RECORDING -> {
                 val duration = request.maxAudioDurationSeconds
-                if (duration != null && (duration < 10 || duration > 300)) {
+                if (duration != null && (duration !in 10..300)) {
                     throw ExamValidationException("error.exam.invalid_audio_duration")
                 }
             }
-            QuestionType.ESSAY, QuestionType.FILE_UPLOAD -> Unit
+            QuestionType.FILE_UPLOAD -> {
+                ExamAllowedFileTypes.validateAndNormalize(request.allowedFileTypes)
+            }
+            QuestionType.ESSAY -> Unit
         }
     }
 
@@ -494,25 +639,39 @@ class AdminQuestionBankService(
         isAutoGraded: Boolean,
         caseSensitive: Boolean,
         normalizeArabic: Boolean,
+        normalizeCopticDiacritics: Boolean,
         acceptedAnswers: List<SaveBankQuestionAcceptedAnswerRequest>
     ): List<QuestionBankAcceptedAnswer> {
         if (questionType !in ACCEPTED_ANSWER_TYPES || !isAutoGraded) {
             return emptyList()
         }
-        val filtered = acceptedAnswers.filter { it.acceptedText.isNotBlank() }
-        val entities = filtered.map { ans ->
-            val trimmed = ans.acceptedText.trim()
-            val blankIdx = if (questionType == QuestionType.SHORT_ANSWER) 0 else ans.blankIndex
-            QuestionBankAcceptedAnswer(
-                question = question,
-                blankIndex = blankIdx,
-                acceptedText = trimmed,
-                normalizedText = textNormalizer.normalize(
+        val entities = acceptedAnswers
+            .asSequence()
+            .filter { it.acceptedText.isNotBlank() }
+            .mapNotNull { ans ->
+                val trimmed = ans.acceptedText.trim()
+                val normalized = textNormalizer.normalize(
                     raw = trimmed,
                     caseSensitive = caseSensitive,
-                    normalizeArabic = normalizeArabic
+                    normalizeArabic = normalizeArabic,
+                    normalizeCopticDiacritics = normalizeCopticDiacritics
                 )
-            )
+                if (normalized.isBlank()) {
+                    null
+                } else {
+                    val blankIdx = if (questionType == QuestionType.SHORT_ANSWER) 0 else ans.blankIndex
+                    QuestionBankAcceptedAnswer(
+                        question = question,
+                        blankIndex = blankIdx,
+                        acceptedText = trimmed,
+                        normalizedText = normalized
+                    )
+                }
+            }
+            .distinctBy { it.blankIndex to it.normalizedText }
+            .toList()
+        if (entities.isEmpty()) {
+            return emptyList()
         }
         return questionBankAcceptedAnswerRepository.saveAll(entities)
     }
@@ -552,6 +711,9 @@ class AdminQuestionBankService(
             levelId = question.level.id,
             topicId = question.topic?.id,
             topicName = question.topic?.name,
+            lessonId = question.lesson?.id,
+            lessonNumber = question.lesson?.lessonNumber,
+            lessonTitle = question.lesson?.title,
             questionType = question.questionType,
             difficulty = question.difficulty,
             questionText = question.questionText,
@@ -565,6 +727,7 @@ class AdminQuestionBankService(
             correctBoolean = question.correctBoolean,
             caseSensitive = question.caseSensitive,
             normalizeArabic = question.normalizeArabic,
+            normalizeCopticDiacritics = question.normalizeCopticDiacritics,
             allowedFileTypes = question.allowedFileTypes,
             maxAudioDurationSeconds = question.maxAudioDurationSeconds,
             version = question.version,

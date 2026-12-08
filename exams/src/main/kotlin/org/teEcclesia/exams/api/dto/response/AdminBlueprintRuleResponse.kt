@@ -7,6 +7,7 @@ data class AdminBlueprintRuleResponse(
     val id: Long,
     val topicId: Long?,
     val topicName: String?,
+    val lessons: List<QuestionTopicLessonResponse>,
     val questionType: QuestionType?,
     val difficulty: QuestionDifficulty?,
     val questionCount: Int,

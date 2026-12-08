@@ -4,6 +4,7 @@ enum class StudentExamStatus {
     UPCOMING,
     ACTIVE,
     SUBMITTED,
-    MISSED
+    MISSED,
+    BLOCKED
 }
 

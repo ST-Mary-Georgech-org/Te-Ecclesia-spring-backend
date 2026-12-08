@@ -10,11 +10,11 @@ import jakarta.persistence.Index
 import jakarta.persistence.JoinColumn
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
-import jakarta.persistence.UniqueConstraint
 import org.hibernate.annotations.BatchSize
 import org.hibernate.envers.Audited
 import org.teEcclesia.exams.entity.enums.AppFlavor
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
+import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import org.teEcclesia.identity.entity.User
 import java.math.BigDecimal
@@ -27,10 +27,8 @@ import java.util.UUID
 @Table(
     name = "exam_attempts",
     schema = "exams",
-    uniqueConstraints = [
-        UniqueConstraint(name = "uk_exam_user_attempt", columnNames = ["exam_id", "user_id"])
-    ],
     indexes = [
+        Index(name = "idx_attempts_exam_user_archived", columnList = "exam_id, user_id, archived_at"),
         Index(name = "idx_attempts_exam_status", columnList = "exam_id, attempt_status, grading_status, submitted_at"),
         Index(name = "idx_attempts_user", columnList = "user_id, exam_id")
     ]
@@ -86,7 +84,18 @@ data class ExamAttempt(
     val gradedBy: User? = null,
 
     @Column(name = "graded_at", nullable = true)
-    val gradedAt: Instant? = null
+    val gradedAt: Instant? = null,
+
+    @Column(name = "archived_at", nullable = true)
+    val archivedAt: Instant? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "archived_by_id", nullable = true)
+    val archivedBy: User? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "submission_reason", nullable = false, length = 32)
+    val submissionReason: ExamSubmissionReason = ExamSubmissionReason.NORMAL
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

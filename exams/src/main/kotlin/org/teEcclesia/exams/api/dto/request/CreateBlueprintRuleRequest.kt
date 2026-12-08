@@ -6,6 +6,7 @@ import org.teEcclesia.exams.entity.enums.QuestionType
 
 data class CreateBlueprintRuleRequest(
     val topicId: Long?,
+    val lessonIds: List<Long>,
     val questionType: QuestionType?,
     val difficulty: QuestionDifficulty?,
 

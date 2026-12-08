@@ -1,11 +1,12 @@
 package org.teEcclesia.exams.api.dto.request
 
 import jakarta.validation.Valid
-import jakarta.validation.constraints.NotEmpty
+import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
+import java.time.Instant
 
 data class SubmitExamRequest(
     @field:Valid
-    @field:NotEmpty
-    val answers: List<SubmitAnswerRequest>
+    val answers: List<SubmitAnswerRequest>,
+    val submissionReason: ExamSubmissionReason,
+    val submittedAt: Instant?
 )
-

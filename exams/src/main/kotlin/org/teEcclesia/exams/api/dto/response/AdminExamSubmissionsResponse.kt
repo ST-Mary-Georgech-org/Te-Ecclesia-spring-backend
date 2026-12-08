@@ -10,5 +10,6 @@ data class AdminExamSubmissionsResponse(
     val totalSubmissions: Long,
     val pendingReviewCount: Long,
     val gradedCount: Long,
+    val archivedCount: Long,
     val submissions: Page<AdminSubmissionSummaryResponse>
 )

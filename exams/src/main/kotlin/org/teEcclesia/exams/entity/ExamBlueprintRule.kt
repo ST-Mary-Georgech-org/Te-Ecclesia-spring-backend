@@ -10,6 +10,8 @@ import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Index
 import jakarta.persistence.JoinColumn
+import jakarta.persistence.JoinTable
+import jakarta.persistence.ManyToMany
 import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import org.hibernate.annotations.BatchSize
@@ -39,6 +41,16 @@ data class ExamBlueprintRule(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "topic_id", nullable = true)
     val topic: QuestionTopic? = null,
+
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "exam_blueprint_rule_lessons",
+        schema = "exams",
+        joinColumns = [JoinColumn(name = "rule_id")],
+        inverseJoinColumns = [JoinColumn(name = "lesson_id")]
+    )
+    @BatchSize(size = 50)
+    val lessons: Set<QuestionTopicLesson> = emptySet(),
 
     @Enumerated(EnumType.STRING)
     @Column(name = "question_type", nullable = true, length = 32)

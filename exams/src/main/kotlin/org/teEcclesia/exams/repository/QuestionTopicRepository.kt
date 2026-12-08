@@ -8,6 +8,8 @@ interface QuestionTopicRepository : JpaRepository<QuestionTopic, Long> {
 
     fun findByIdAndLevelId(id: Long, levelId: Long): QuestionTopic?
 
+    fun findByIdInAndLevelId(ids: Collection<Long>, levelId: Long): List<QuestionTopic>
+
     fun existsByLevelIdAndNameIgnoreCase(levelId: Long, name: String): Boolean
 
     fun existsByLevelIdAndNameIgnoreCaseAndIdNot(levelId: Long, name: String, id: Long): Boolean

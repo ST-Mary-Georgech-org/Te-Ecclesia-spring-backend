@@ -11,6 +11,7 @@ import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.exception.ExamValidationException
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.util.Locale
 import java.util.UUID
 
 @Component
@@ -24,28 +25,33 @@ class ExamAutoGrader(
         attemptQuestion: ExamAttemptQuestion,
         request: SubmitAnswerRequest,
         options: List<QuestionBankOption>,
-        acceptedAnswers: List<QuestionBankAcceptedAnswer>
+        acceptedAnswers: List<QuestionBankAcceptedAnswer>,
+        forcedSubmit: Boolean = false
     ): GradedAnswerResult {
         val question = attemptQuestion.question
         val maxPoints = attemptQuestion.scaledPoints
 
         return when (question.questionType) {
-            QuestionType.ESSAY -> gradeEssay(request)
-            QuestionType.SHORT_ANSWER -> gradeShortAnswer(question, request, acceptedAnswers, maxPoints)
-            QuestionType.TRUE_FALSE -> gradeTrueFalse(question.correctBoolean, request, maxPoints)
-            QuestionType.MULTIPLE_CHOICE_SINGLE -> gradeMcqSingle(request, options, maxPoints)
-            QuestionType.MULTIPLE_CHOICE_MULTI -> gradeMcqMulti(question.allowPartialCredit, request, options, maxPoints)
-            QuestionType.MATCHING -> gradeMatching(question.allowPartialCredit, request, options, maxPoints)
-            QuestionType.ORDERING -> gradeOrdering(question.allowPartialCredit, request, options, maxPoints)
-            QuestionType.FILL_IN_THE_BLANK -> gradeFillInTheBlank(question, request, acceptedAnswers, maxPoints)
-            QuestionType.FILE_UPLOAD -> gradeMedia(examId, studentId, request, isAudio = false)
-            QuestionType.AUDIO_RECORDING -> gradeMedia(examId, studentId, request, isAudio = true)
+            QuestionType.ESSAY -> gradeEssay(request, forcedSubmit)
+            QuestionType.SHORT_ANSWER -> gradeShortAnswer(question, request, acceptedAnswers, maxPoints, forcedSubmit)
+            QuestionType.TRUE_FALSE -> gradeTrueFalse(question.correctBoolean, request, maxPoints, forcedSubmit)
+            QuestionType.MULTIPLE_CHOICE_SINGLE -> gradeMcqSingle(request, options, maxPoints, forcedSubmit)
+            QuestionType.MULTIPLE_CHOICE_MULTI -> gradeMcqMulti(question.allowPartialCredit, request, options, maxPoints, forcedSubmit)
+            QuestionType.MATCHING -> gradeMatching(question.allowPartialCredit, request, options, maxPoints, forcedSubmit)
+            QuestionType.ORDERING -> gradeOrdering(question.allowPartialCredit, request, options, maxPoints, forcedSubmit)
+            QuestionType.FILL_IN_THE_BLANK -> gradeFillInTheBlank(question, request, acceptedAnswers, maxPoints, forcedSubmit)
+            QuestionType.FILE_UPLOAD -> gradeMedia(examId, studentId, question, request, isAudio = false, forcedSubmit = forcedSubmit)
+            QuestionType.AUDIO_RECORDING -> gradeMedia(examId, studentId, question, request, isAudio = true, forcedSubmit = forcedSubmit)
         }
     }
 
-    private fun gradeEssay(request: SubmitAnswerRequest): GradedAnswerResult {
+    private fun gradeEssay(request: SubmitAnswerRequest, forcedSubmit: Boolean): GradedAnswerResult {
         val text = request.answerText?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw ExamValidationException("error.exam.empty_answer_not_allowed")
+            ?: if (forcedSubmit) {
+                return emptyForcedResult()
+            } else {
+                throw ExamValidationException("error.exam.empty_answer_not_allowed")
+            }
         return GradedAnswerResult(
             answerText = text,
             selectedBoolean = null,
@@ -65,10 +71,15 @@ class ExamAutoGrader(
         question: QuestionBank,
         request: SubmitAnswerRequest,
         acceptedAnswers: List<QuestionBankAcceptedAnswer>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val text = request.answerText?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw ExamValidationException("error.exam.empty_answer_not_allowed")
+            ?: if (forcedSubmit) {
+                return emptyForcedResult()
+            } else {
+                throw ExamValidationException("error.exam.empty_answer_not_allowed")
+            }
 
         if (!question.isAutoGraded) {
             return GradedAnswerResult(
@@ -89,7 +100,8 @@ class ExamAutoGrader(
         val normalizedStudent = textNormalizer.normalize(
             raw = text,
             caseSensitive = question.caseSensitive,
-            normalizeArabic = question.normalizeArabic
+            normalizeArabic = question.normalizeArabic,
+            normalizeCopticDiacritics = question.normalizeCopticDiacritics
         )
         val acceptedSet = acceptedAnswers.map { it.normalizedText }.toSet()
         val isCorrect = normalizedStudent in acceptedSet
@@ -113,10 +125,15 @@ class ExamAutoGrader(
     private fun gradeTrueFalse(
         correctBoolean: Boolean?,
         request: SubmitAnswerRequest,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val selected = request.selectedBoolean
-            ?: throw ExamValidationException("error.exam.invalid_answer_format")
+            ?: if (forcedSubmit) {
+                return emptyForcedResult()
+            } else {
+                throw ExamValidationException("error.exam.invalid_answer_format")
+            }
         val isCorrect = correctBoolean != null && selected == correctBoolean
         return GradedAnswerResult(
             answerText = null,
@@ -136,9 +153,13 @@ class ExamAutoGrader(
     private fun gradeMcqSingle(
         request: SubmitAnswerRequest,
         options: List<QuestionBankOption>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val selectedIds = request.selectedOptionIds.orEmpty()
+        if (selectedIds.isEmpty() && forcedSubmit) {
+            return emptyForcedResult()
+        }
         if (selectedIds.size != 1) {
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
@@ -175,10 +196,14 @@ class ExamAutoGrader(
         allowPartialCredit: Boolean,
         request: SubmitAnswerRequest,
         options: List<QuestionBankOption>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val selectedIds = request.selectedOptionIds.orEmpty()
         if (selectedIds.isEmpty()) {
+            if (forcedSubmit) {
+                return emptyForcedResult()
+            }
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
         val selectedSet = selectedIds.toSet()
@@ -239,10 +264,17 @@ class ExamAutoGrader(
         allowPartialCredit: Boolean,
         request: SubmitAnswerRequest,
         options: List<QuestionBankOption>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
+        if (options.isEmpty()) {
+            throw ExamValidationException("error.exam.invalid_answer_format")
+        }
         val pairs = request.matchedPairs.orEmpty()
         if (pairs.size != options.size) {
+            if (forcedSubmit) {
+                return emptyForcedResult()
+            }
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
         val optionById = options.associateBy { it.id }
@@ -294,11 +326,21 @@ class ExamAutoGrader(
         allowPartialCredit: Boolean,
         request: SubmitAnswerRequest,
         options: List<QuestionBankOption>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
+        if (options.isEmpty()) {
+            throw ExamValidationException("error.exam.invalid_answer_format")
+        }
         val orderedIds = request.orderedOptionIds.orEmpty()
         val optionById = options.associateBy { it.id }
-        if (orderedIds.size != options.size || orderedIds.toSet() != optionById.keys) {
+        if (orderedIds.size != options.size) {
+            if (forcedSubmit) {
+                return emptyForcedResult()
+            }
+            throw ExamValidationException("error.exam.invalid_answer_format")
+        }
+        if (orderedIds.toSet() != optionById.keys) {
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
 
@@ -341,16 +383,29 @@ class ExamAutoGrader(
         question: QuestionBank,
         request: SubmitAnswerRequest,
         acceptedAnswers: List<QuestionBankAcceptedAnswer>,
-        maxPoints: BigDecimal
+        maxPoints: BigDecimal,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val expectedBlanks = textNormalizer.extractBlankIndices(question.questionText)
         val blankAnswers = request.blankAnswers.orEmpty()
-        if (expectedBlanks.isEmpty() || blankAnswers.size != expectedBlanks.size) {
+        if (expectedBlanks.isEmpty()) {
+            throw ExamValidationException("error.exam.invalid_answer_format")
+        }
+        if (blankAnswers.size != expectedBlanks.size) {
+            if (forcedSubmit) {
+                return emptyForcedResult()
+            }
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
         val byIndex = blankAnswers.associateBy { it.blankIndex }
         if (byIndex.keys != expectedBlanks.toSet()) {
+            if (forcedSubmit) {
+                return emptyForcedResult()
+            }
             throw ExamValidationException("error.exam.invalid_answer_format")
+        }
+        if (forcedSubmit && expectedBlanks.any { byIndex[it]?.text?.trim().isNullOrEmpty() }) {
+            return emptyForcedResult()
         }
 
         val acceptedByBlank = acceptedAnswers
@@ -366,7 +421,8 @@ class ExamAutoGrader(
                 val normalized = textNormalizer.normalize(
                     raw = rawText,
                     caseSensitive = question.caseSensitive,
-                    normalizeArabic = question.normalizeArabic
+                    normalizeArabic = question.normalizeArabic,
+                    normalizeCopticDiacritics = question.normalizeCopticDiacritics
                 )
                 val accepted = acceptedByBlank[blankIndex].orEmpty()
                 val matched = normalized in accepted
@@ -429,19 +485,41 @@ class ExamAutoGrader(
     private fun gradeMedia(
         examId: Long,
         studentId: UUID,
+        question: QuestionBank,
         request: SubmitAnswerRequest,
-        isAudio: Boolean
+        isAudio: Boolean,
+        forcedSubmit: Boolean
     ): GradedAnswerResult {
         val rawPath = request.fileUrl?.trim()?.takeIf { it.isNotEmpty() }
-            ?: throw ExamValidationException("error.exam.invalid_answer_format")
+            ?: if (forcedSubmit) {
+                return emptyForcedResult()
+            } else {
+                throw ExamValidationException("error.exam.invalid_answer_format")
+            }
 
-        val expectedPrefix = "exams/$examId/submissions/$studentId/"
+        val expectedPrefix = "exams/$examId/submissions/$studentId/q-${question.id}-"
         val normalizedPath = rawPath.trimStart('/')
-        if (!normalizedPath.startsWith(expectedPrefix) || normalizedPath.contains("..")) {
+        if (!normalizedPath.startsWith(expectedPrefix) || normalizedPath.contains("..") || normalizedPath.contains('\\')) {
             throw ExamValidationException("error.exam.invalid_file_url")
         }
-        if (isAudio && (request.audioDurationSeconds == null || request.audioDurationSeconds <= 0)) {
+        if (request.fileSizeBytes != null && request.fileSizeBytes <= 0L) {
             throw ExamValidationException("error.exam.invalid_answer_format")
+        }
+        if (isAudio) {
+            val maxDuration = question.maxAudioDurationSeconds ?: DEFAULT_MAX_AUDIO_DURATION_SECONDS
+            val duration = request.audioDurationSeconds
+            if (duration == null || duration <= 0) {
+                throw ExamValidationException("error.exam.invalid_answer_format")
+            }
+            if (duration > maxDuration) {
+                throw ExamValidationException("error.exam.audio_duration_exceeded")
+            }
+        } else {
+            val extension = normalizedPath.substringAfterLast('.', "").lowercase(Locale.ROOT)
+            val allowedExtensions = ExamAllowedFileTypes.resolveAllowedExtensions(question.allowedFileTypes)
+            if (extension.isEmpty() || extension !in allowedExtensions) {
+                throw ExamValidationException("error.exam.invalid_file_type")
+            }
         }
 
         return GradedAnswerResult(
@@ -459,6 +537,22 @@ class ExamAutoGrader(
         )
     }
 
+    private fun emptyForcedResult(): GradedAnswerResult {
+        return GradedAnswerResult(
+            answerText = null,
+            selectedBoolean = null,
+            fileUrl = null,
+            fileName = null,
+            fileMimeType = null,
+            fileSizeBytes = null,
+            audioDurationSeconds = null,
+            gradingStatus = AnswerGradingStatus.AUTO_GRADED,
+            isCorrect = false,
+            earnedPoints = BigDecimal.ZERO,
+            selections = emptyList()
+        )
+    }
+
     private fun computeFractionalScore(
         allCorrect: Boolean,
         allowPartialCredit: Boolean,
@@ -470,5 +564,9 @@ class ExamAutoGrader(
         if (!allowPartialCredit || totalCount <= 0 || correctCount <= 0) return BigDecimal.ZERO
         return maxPoints.multiply(BigDecimal(correctCount))
             .divide(BigDecimal(totalCount), 2, RoundingMode.HALF_UP)
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_AUDIO_DURATION_SECONDS = 120
     }
 }

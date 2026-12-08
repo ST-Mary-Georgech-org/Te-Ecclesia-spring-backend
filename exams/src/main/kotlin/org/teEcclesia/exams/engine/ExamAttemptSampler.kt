@@ -4,53 +4,43 @@ import org.springframework.stereotype.Component
 import org.teEcclesia.exams.entity.Exam
 import org.teEcclesia.exams.entity.ExamBlueprintRule
 import org.teEcclesia.exams.entity.ExamPinnedQuestion
-import org.teEcclesia.exams.entity.QuestionBank
 import org.teEcclesia.exams.entity.enums.AppFlavor
 import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.exception.ExamNoEligibleQuestionsForKidsException
 import org.teEcclesia.exams.exception.ExamValidationException
-import java.math.BigDecimal
-import java.math.RoundingMode
-import kotlin.collections.filter
 import kotlin.random.Random
 
 @Component
 class ExamAttemptSampler {
 
-    private data class PickedItem(
-        val question: QuestionBank,
-        val displayOrder: Int,
-        val subOrder: Int,
-        val isPinned: Boolean
-    )
-
     fun sampleQuestions(
         exam: Exam,
         rules: List<ExamBlueprintRule>,
         pinnedQuestions: List<ExamPinnedQuestion>,
-        activePool: List<QuestionBank>,
+        activePool: List<QuestionPoolCandidate>,
         seenRootIds: Set<Long>,
         appFlavor: AppFlavor,
         random: Random = Random.Default
     ): List<SampledAttemptQuestion> {
-        val eligiblePool = activePool.filter { question ->
-            question.isActive && (appFlavor != AppFlavor.KIDS || question.questionType != QuestionType.AUDIO_RECORDING)
+        val eligiblePool = activePool.filter { candidate ->
+            candidate.isActive && (appFlavor != AppFlavor.KIDS || candidate.questionType != QuestionType.AUDIO_RECORDING)
         }
         val eligiblePinned = pinnedQuestions.filter { pinned ->
             appFlavor != AppFlavor.KIDS || pinned.question.questionType != QuestionType.AUDIO_RECORDING
         }
         val eligibleRules = rules.filter { rule ->
-            appFlavor != AppFlavor.KIDS || rule.questionType != QuestionType.AUDIO_RECORDING
+            rule.questionCount > 0 && (appFlavor != AppFlavor.KIDS || rule.questionType != QuestionType.AUDIO_RECORDING)
         }
 
         val usedQuestionIds = mutableSetOf<Long>()
-        val pickedItems = mutableListOf<PickedItem>()
+        val pickedItems = mutableListOf<SampledPickedItem>()
 
         eligiblePinned.forEach { pinned ->
             if (usedQuestionIds.add(pinned.question.id)) {
                 pickedItems.add(
-                    PickedItem(
-                        question = pinned.question,
+                    SampledPickedItem(
+                        questionId = pinned.question.id,
+                        basePoints = pinned.question.basePoints,
                         displayOrder = pinned.displayOrder,
                         subOrder = 0,
                         isPinned = true
@@ -59,45 +49,86 @@ class ExamAttemptSampler {
             }
         }
 
-        val orderedRulesForSampling = eligibleRules.sortedWith(
-            compareByDescending<ExamBlueprintRule> {
-                (if (it.topic != null) 1 else 0) +
-                    (if (it.questionType != null) 1 else 0) +
-                    (if (it.difficulty != null) 1 else 0)
-            }
-                .thenBy { it.displayOrder }
-                .thenBy { it.id }
-        )
+        if (eligibleRules.isNotEmpty()) {
+            val groupedBuckets = eligiblePool
+                .filter { it.id !in usedQuestionIds }
+                .groupBy { BlueprintBucketKey(it.topicId, it.lessonId, it.questionType, it.difficulty) }
+                .entries
+                .toList()
 
-        orderedRulesForSampling.forEach { rule ->
-            val ruleTopicId = rule.topic?.id
-            val candidates = eligiblePool.filter { q ->
-                q.id !in usedQuestionIds &&
-                    (rule.questionType == null || q.questionType == rule.questionType) &&
-                    (rule.difficulty == null || q.difficulty == rule.difficulty) &&
-                    (ruleTopicId == null || q.topic?.id == ruleTopicId)
+            val bucketKeys = groupedBuckets.map { it.key }
+            val bucketQueues = groupedBuckets.map { (_, candidates) ->
+                val (unseen, seen) = candidates.partition { candidate ->
+                    val rootId = candidate.rootQuestionId ?: candidate.id
+                    rootId !in seenRootIds
+                }
+                ArrayDeque(unseen.shuffled(random) + seen.shuffled(random))
             }
-            if (candidates.size < rule.questionCount && appFlavor != AppFlavor.KIDS) {
+
+            val source = 0
+            val ruleOffset = 1
+            val bucketOffset = ruleOffset + eligibleRules.size
+            val sink = bucketOffset + bucketKeys.size
+            val graph = MaxFlowGraph(sink + 1)
+
+            val ruleEdges = Array(eligibleRules.size) { mutableListOf<RuleBucketEdge>() }
+            val ruleIndices = eligibleRules.indices.shuffled(random)
+
+            ruleIndices.forEach { rIdx ->
+                val rule = eligibleRules[rIdx]
+                val rNode = ruleOffset + rIdx
+                graph.addEdge(source, rNode, rule.questionCount)
+
+                val ruleTopicId = rule.topic?.id
+                val ruleLessonIds = rule.lessons.map { it.id }.toSet()
+
+                bucketKeys.indices.shuffled(random).forEach { bIdx ->
+                    val bucket = bucketKeys[bIdx]
+                    val matchesTopic = ruleTopicId == null || ruleTopicId == bucket.topicId
+                    val matchesLesson = ruleLessonIds.isEmpty() || (bucket.lessonId != null && bucket.lessonId in ruleLessonIds)
+                    val matchesType = rule.questionType == null || rule.questionType == bucket.questionType
+                    val matchesDifficulty = rule.difficulty == null || rule.difficulty == bucket.difficulty
+                    if (matchesTopic && matchesLesson && matchesType && matchesDifficulty) {
+                        val capacity = minOf(rule.questionCount, bucketQueues[bIdx].size)
+                        if (capacity > 0) {
+                            val edgeIndex = graph.addEdge(rNode, bucketOffset + bIdx, capacity)
+                            ruleEdges[rIdx].add(RuleBucketEdge(bucketIndex = bIdx, edgeIndex = edgeIndex))
+                        }
+                    }
+                }
+            }
+
+            bucketQueues.forEachIndexed { bIdx, queue ->
+                if (queue.isNotEmpty()) {
+                    graph.addEdge(bucketOffset + bIdx, sink, queue.size)
+                }
+            }
+
+            val requiredTotal = eligibleRules.sumOf { it.questionCount.toLong() }
+            val maxFlow = graph.maxFlow(source, sink)
+            if (maxFlow < requiredTotal && appFlavor != AppFlavor.KIDS) {
                 throw ExamValidationException("error.exam.insufficient_bank_questions")
             }
 
-            val (unseen, seen) = candidates.partition { candidate ->
-                val rootId = candidate.rootQuestionId ?: candidate.id
-                rootId !in seenRootIds
-            }
-
-            val orderedCandidates = unseen.shuffled(random) + seen.shuffled(random)
-            val chosen = orderedCandidates.take(rule.questionCount)
-            chosen.forEachIndexed { index, question ->
-                usedQuestionIds.add(question.id)
-                pickedItems.add(
-                    PickedItem(
-                        question = question,
-                        displayOrder = rule.displayOrder,
-                        subOrder = index,
-                        isPinned = false
-                    )
-                )
+            eligibleRules.forEachIndexed { rIdx, rule ->
+                val rNode = ruleOffset + rIdx
+                var subOrder = 0
+                ruleEdges[rIdx].forEach { edge ->
+                    val assigned = graph.flowOn(rNode, edge.edgeIndex)
+                    repeat(assigned) {
+                        val candidate = bucketQueues[edge.bucketIndex].removeFirst()
+                        usedQuestionIds.add(candidate.id)
+                        pickedItems.add(
+                            SampledPickedItem(
+                                questionId = candidate.id,
+                                basePoints = candidate.basePoints,
+                                displayOrder = rule.displayOrder,
+                                subOrder = subOrder++,
+                                isPinned = false
+                            )
+                        )
+                    }
+                }
             }
         }
 
@@ -112,37 +143,23 @@ class ExamAttemptSampler {
             pickedItems.shuffled(random)
         } else {
             pickedItems.sortedWith(
-                compareBy<PickedItem> { it.displayOrder }
+                compareBy<SampledPickedItem> { it.displayOrder }
                     .thenBy { !it.isPinned }
                     .thenBy { it.subOrder }
             )
         }
 
-        val rawBaseSum = finalOrdered.fold(BigDecimal.ZERO) { acc, item ->
-            acc.add(item.question.basePoints)
-        }
-        if (rawBaseSum <= BigDecimal.ZERO) {
-            throw ExamValidationException("error.exam.invalid_base_points")
-        }
+        val scaledPointsList = ScoreDistributor.distribute(
+            totalScore = exam.totalScore,
+            weights = finalOrdered.map { it.basePoints }
+        )
 
-        var runningScaledSum = BigDecimal.ZERO
         return finalOrdered.mapIndexed { index, item ->
-            val basePoints = item.question.basePoints
-            val scaledPoints = if (index == finalOrdered.lastIndex) {
-                exam.totalScore.subtract(runningScaledSum).max(BigDecimal.ZERO)
-            } else {
-                val computed = basePoints
-                    .multiply(exam.totalScore)
-                    .divide(rawBaseSum, 2, RoundingMode.HALF_UP)
-                runningScaledSum = runningScaledSum.add(computed)
-                computed
-            }
-
             SampledAttemptQuestion(
-                question = item.question,
+                questionId = item.questionId,
                 questionOrder = index + 1,
-                basePointsSnapshot = basePoints,
-                scaledPoints = scaledPoints,
+                basePointsSnapshot = item.basePoints,
+                scaledPoints = scaledPointsList[index],
                 optionsSeed = random.nextLong(),
                 isPinned = item.isPinned
             )

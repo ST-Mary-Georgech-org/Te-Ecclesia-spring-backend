@@ -18,5 +18,8 @@ data class AdminExamDetailResponse(
     val endAt: Instant,
     val status: AdminExamStatus,
     val blueprintRules: List<AdminBlueprintRuleResponse>,
-    val pinnedQuestions: List<AdminPinnedQuestionResponse>
+    val pinnedQuestions: List<AdminPinnedQuestionResponse>,
+    val blockedUsers: List<AdminBlockedUserResponse>,
+    val minAttendancePercentage: Int?,
+    val attendanceEvents: List<AdminExamAttendanceEventResponse>
 )

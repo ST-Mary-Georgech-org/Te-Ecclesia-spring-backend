@@ -35,6 +35,10 @@ import java.time.Instant
         Index(
             name = "idx_qbank_root",
             columnList = "root_question_id"
+        ),
+        Index(
+            name = "idx_qbank_lesson",
+            columnList = "lesson_id"
         )
     ]
 )
@@ -50,6 +54,10 @@ data class QuestionBank(
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "topic_id", nullable = true)
     val topic: QuestionTopic? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lesson_id", nullable = true)
+    val lesson: QuestionTopicLesson? = null,
 
     @Enumerated(EnumType.STRING)
     @Column(name = "question_type", nullable = false, length = 32)
@@ -88,6 +96,9 @@ data class QuestionBank(
 
     @Column(name = "normalize_arabic", nullable = false)
     val normalizeArabic: Boolean = true,
+
+    @Column(name = "normalize_coptic_diacritics", nullable = false, columnDefinition = "boolean default true")
+    val normalizeCopticDiacritics: Boolean = true,
 
     @Column(name = "allowed_file_types", length = 128, nullable = true)
     val allowedFileTypes: String? = null,

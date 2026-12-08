@@ -1,6 +1,7 @@
 package org.teEcclesia.exams.api.dto.response
 
 import org.teEcclesia.exams.entity.enums.AppFlavor
+import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import java.math.BigDecimal
 import java.time.Instant
@@ -18,5 +19,6 @@ data class AdminSubmissionSummaryResponse(
     val totalScore: BigDecimal?,
     val maxPossibleScore: BigDecimal,
     val pendingManualQuestionsCount: Int,
-    val appFlavor: AppFlavor
+    val appFlavor: AppFlavor,
+    val submissionReason: ExamSubmissionReason
 )

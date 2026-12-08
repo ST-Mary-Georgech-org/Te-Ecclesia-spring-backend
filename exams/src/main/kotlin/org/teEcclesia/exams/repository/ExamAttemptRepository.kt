@@ -1,9 +1,11 @@
 package org.teEcclesia.exams.repository
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.teEcclesia.exams.entity.ExamAttempt
@@ -16,9 +18,26 @@ import java.util.UUID
 
 interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
 
-    fun findByExamIdAndUserId(examId: Long, userId: UUID): ExamAttempt?
+    fun findByExamIdAndUserIdAndArchivedAtIsNull(examId: Long, userId: UUID): ExamAttempt?
 
-    @EntityGraph(attributePaths = ["exam", "exam.level", "user", "gradedBy"])
+    fun existsByExamIdAndUserIdAndArchivedAtIsNull(examId: Long, userId: UUID): Boolean
+
+    fun existsByIdAndExamId(id: UUID, examId: Long): Boolean
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT a
+        FROM ExamAttempt a
+        WHERE a.exam.id = :examId
+        AND a.user.id = :userId
+        AND a.archivedAt IS NULL
+    """)
+    fun findActiveByExamIdAndUserIdForUpdate(
+        @Param("examId") examId: Long,
+        @Param("userId") userId: UUID
+    ): ExamAttempt?
+
+    @EntityGraph(attributePaths = ["exam", "exam.level", "user", "gradedBy", "archivedBy"])
     fun findDetailedByIdAndExamId(id: UUID, examId: Long): ExamAttempt?
 
     @Query("""
@@ -27,6 +46,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
         WHERE a.user.id = :userId
         AND a.exam.id IN :examIds
         AND a.attemptStatus = :submittedStatus
+        AND a.archivedAt IS NULL
     """)
     fun findSubmittedExamIdsByUser(
         @Param("userId") userId: UUID,
@@ -41,6 +61,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
         FROM ExamAttempt a
         WHERE a.exam.id IN :examIds
         AND a.attemptStatus = :submittedStatus
+        AND a.archivedAt IS NULL
         GROUP BY a.exam.id
     """)
     fun findSubmissionStatsByExamIds(
@@ -61,11 +82,13 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                    a.manualGradedScore AS manualGradedScore,
                    a.totalScore AS totalScore,
                    a.maxPossibleScore AS maxPossibleScore,
-                   a.appFlavor AS appFlavor
+                   a.appFlavor AS appFlavor,
+                   a.submissionReason AS submissionReason
             FROM ExamAttempt a
             JOIN a.user u
             WHERE a.exam.id = :examId
             AND a.attemptStatus = :submittedStatus
+            AND ((:archived = false AND a.archivedAt IS NULL) OR (:archived = true AND a.archivedAt IS NOT NULL))
             AND a.gradingStatus IN :statuses
             ORDER BY a.submittedAt DESC
         """,
@@ -74,12 +97,14 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
             FROM ExamAttempt a
             WHERE a.exam.id = :examId
             AND a.attemptStatus = :submittedStatus
+            AND ((:archived = false AND a.archivedAt IS NULL) OR (:archived = true AND a.archivedAt IS NOT NULL))
             AND a.gradingStatus IN :statuses
         """
     )
     fun findAdminSubmissionsByExamId(
         @Param("examId") examId: Long,
         @Param("submittedStatus") submittedStatus: ExamAttemptStatus,
+        @Param("archived") archived: Boolean,
         @Param("statuses") statuses: Collection<SubmissionGradingStatus>,
         pageable: Pageable
     ): Page<AdminSubmissionSummaryProjection>
@@ -89,10 +114,16 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
         FROM ExamAttempt a
         WHERE a.exam.id = :examId
         AND a.attemptStatus = :submittedStatus
+        AND a.archivedAt IS NULL
         GROUP BY a.gradingStatus
     """)
     fun countSubmittedByGradingStatus(
         @Param("examId") examId: Long,
         @Param("submittedStatus") submittedStatus: ExamAttemptStatus
     ): List<SubmissionStatusCountProjection>
+
+    fun countByExamIdAndAttemptStatusAndArchivedAtIsNotNull(
+        examId: Long,
+        attemptStatus: ExamAttemptStatus
+    ): Long
 }

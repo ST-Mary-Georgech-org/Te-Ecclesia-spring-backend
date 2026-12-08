@@ -1,10 +1,9 @@
 package org.teEcclesia.exams.engine
 
-import org.teEcclesia.exams.entity.QuestionBank
 import java.math.BigDecimal
 
 data class SampledAttemptQuestion(
-    val question: QuestionBank,
+    val questionId: Long,
     val questionOrder: Int,
     val basePointsSnapshot: BigDecimal,
     val scaledPoints: BigDecimal,

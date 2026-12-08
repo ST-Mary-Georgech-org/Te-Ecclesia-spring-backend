@@ -1,35 +1,46 @@
 package org.teEcclesia.exams.service
 
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionOperations
 import org.springframework.web.multipart.MultipartFile
+import org.teEcclesia.exams.api.dto.request.SubmitAnswerRequest
 import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
 import org.teEcclesia.exams.api.dto.response.ExamSubmissionResponse
+import org.teEcclesia.exams.api.dto.response.StudentExamBlockInfoResponse
 import org.teEcclesia.exams.api.dto.response.StudentExamSummaryResponse
-import org.teEcclesia.exams.api.dto.response.TakeExamMatchingRightItemResponse
-import org.teEcclesia.exams.api.dto.response.TakeExamOptionResponse
-import org.teEcclesia.exams.api.dto.response.TakeExamQuestionResponse
 import org.teEcclesia.exams.api.dto.response.TakeExamResponse
+import org.teEcclesia.exams.engine.AppFlavorParser
+import org.teEcclesia.exams.engine.ExamAllowedFileTypes
 import org.teEcclesia.exams.engine.ExamAttemptSampler
 import org.teEcclesia.exams.engine.ExamAutoGrader
-import org.teEcclesia.exams.engine.TextNormalizer
+import org.teEcclesia.exams.engine.ExamBlockEvaluator
+import org.teEcclesia.exams.engine.ExamQuestionResponseMapper
+import org.teEcclesia.exams.engine.QuestionPoolCandidate
 import org.teEcclesia.exams.entity.Exam
 import org.teEcclesia.exams.entity.ExamAnswer
 import org.teEcclesia.exams.entity.ExamAnswerSelection
 import org.teEcclesia.exams.entity.ExamAttempt
 import org.teEcclesia.exams.entity.ExamAttemptQuestion
+import org.teEcclesia.exams.entity.ExamGradingLog
+import org.teEcclesia.exams.entity.ExamGradingLogItem
 import org.teEcclesia.exams.entity.enums.AnswerGradingStatus
 import org.teEcclesia.exams.entity.enums.AppFlavor
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
+import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
+import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.entity.enums.StudentExamStatus
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
+import org.teEcclesia.exams.exception.BankQuestionNotFoundException
 import org.teEcclesia.exams.exception.ExamAlreadySubmittedException
 import org.teEcclesia.exams.exception.ExamAttemptNotFoundException
+import org.teEcclesia.exams.exception.ExamBlockedException
 import org.teEcclesia.exams.exception.ExamEndedException
 import org.teEcclesia.exams.exception.ExamNotEligibleException
 import org.teEcclesia.exams.exception.ExamNotFoundException
@@ -39,12 +50,17 @@ import org.teEcclesia.exams.repository.ExamAnswerRepository
 import org.teEcclesia.exams.repository.ExamAnswerSelectionRepository
 import org.teEcclesia.exams.repository.ExamAttemptQuestionRepository
 import org.teEcclesia.exams.repository.ExamAttemptRepository
+import org.teEcclesia.exams.repository.ExamAttendanceEventRepository
+import org.teEcclesia.exams.repository.ExamBlockedUserRepository
 import org.teEcclesia.exams.repository.ExamBlueprintRuleRepository
+import org.teEcclesia.exams.repository.ExamGradingLogItemRepository
+import org.teEcclesia.exams.repository.ExamGradingLogRepository
 import org.teEcclesia.exams.repository.ExamPinnedQuestionRepository
 import org.teEcclesia.exams.repository.ExamRepository
 import org.teEcclesia.exams.repository.QuestionBankAcceptedAnswerRepository
 import org.teEcclesia.exams.repository.QuestionBankOptionRepository
 import org.teEcclesia.exams.repository.QuestionBankRepository
+import org.teEcclesia.identity.attendance.repository.EventAttendeeRepository
 import org.teEcclesia.identity.entity.User
 import org.teEcclesia.identity.exception.ResourceNotFoundException
 import org.teEcclesia.identity.repository.UserRepository
@@ -53,25 +69,31 @@ import org.teEcclesia.storage.service.ExamMediaStorageService
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
-import kotlin.random.Random
 
 @Service
 class StudentExamService(
     private val examRepository: ExamRepository,
     private val examBlueprintRuleRepository: ExamBlueprintRuleRepository,
     private val examPinnedQuestionRepository: ExamPinnedQuestionRepository,
+    private val examBlockedUserRepository: ExamBlockedUserRepository,
+    private val examAttendanceEventRepository: ExamAttendanceEventRepository,
     private val examAttemptRepository: ExamAttemptRepository,
     private val examAttemptQuestionRepository: ExamAttemptQuestionRepository,
     private val examAnswerRepository: ExamAnswerRepository,
     private val examAnswerSelectionRepository: ExamAnswerSelectionRepository,
+    private val examGradingLogRepository: ExamGradingLogRepository,
+    private val examGradingLogItemRepository: ExamGradingLogItemRepository,
     private val questionBankRepository: QuestionBankRepository,
     private val questionBankOptionRepository: QuestionBankOptionRepository,
     private val questionBankAcceptedAnswerRepository: QuestionBankAcceptedAnswerRepository,
     private val userRepository: UserRepository,
+    private val eventAttendeeRepository: EventAttendeeRepository,
+    private val examBlockEvaluator: ExamBlockEvaluator,
     private val examAttemptSampler: ExamAttemptSampler,
     private val examAutoGrader: ExamAutoGrader,
-    private val textNormalizer: TextNormalizer,
-    private val examMediaStorageService: ExamMediaStorageService
+    private val examQuestionResponseMapper: ExamQuestionResponseMapper,
+    private val examMediaStorageService: ExamMediaStorageService,
+    private val transactionOperations: TransactionOperations
 ) {
 
     @Transactional(readOnly = true)
@@ -115,13 +137,58 @@ class StudentExamService(
                 .associate { it.getExamId() to it.getCountValue().toInt() }
         }
 
+        val manuallyBlockedExamIds = if (examIds.isEmpty()) {
+            emptySet()
+        } else {
+            examBlockedUserRepository.findBlockedExamIdsByExamIdInAndUserId(examIds, studentId)
+        }
+
+        val attendanceEventsByExamId = if (examIds.isEmpty()) {
+            emptyMap()
+        } else {
+            examAttendanceEventRepository.findByExamIdIn(examIds)
+                .groupBy({ it.exam.id }, { it.eventId })
+        }
+
+        val allRequiredEventIds = attendanceEventsByExamId.values.flatten().distinct()
+        val attendedEventIds = if (allRequiredEventIds.isEmpty()) {
+            emptySet()
+        } else {
+            eventAttendeeRepository.findAttendedEventIdsByUserIdAndEventIdIn(studentId, allRequiredEventIds)
+        }
+
         val now = Instant.now()
         return examsPage.map { exam ->
+            val isSubmitted = submittedExamIds.contains(exam.id)
+            val blockEvaluation = if (isSubmitted) {
+                null
+            } else {
+                examBlockEvaluator.evaluate(
+                    manuallyBlocked = manuallyBlockedExamIds.contains(exam.id),
+                    minAttendancePercentage = exam.minAttendancePercentage,
+                    requiredEventIds = attendanceEventsByExamId[exam.id].orEmpty(),
+                    attendedEventIds = attendedEventIds
+                )
+            }
+
             val status = when {
-                submittedExamIds.contains(exam.id) -> StudentExamStatus.SUBMITTED
+                isSubmitted -> StudentExamStatus.SUBMITTED
+                blockEvaluation?.blocked == true -> StudentExamStatus.BLOCKED
                 now.isBefore(exam.startAt) -> StudentExamStatus.UPCOMING
                 now.isAfter(exam.endAt) -> StudentExamStatus.MISSED
                 else -> StudentExamStatus.ACTIVE
+            }
+
+            val blockInfo = if (status == StudentExamStatus.BLOCKED && blockEvaluation?.reason != null) {
+                StudentExamBlockInfoResponse(
+                    reason = blockEvaluation.reason,
+                    requiredAttendancePercentage = blockEvaluation.requiredAttendancePercentage,
+                    actualAttendancePercentage = blockEvaluation.actualAttendancePercentage,
+                    attendedEventsCount = blockEvaluation.attendedEventsCount,
+                    requiredEventsCount = blockEvaluation.requiredEventsCount
+                )
+            } else {
+                null
             }
 
             val totalQuestions = (ruleCountMap[exam.id] ?: 0) + (pinnedCountMap[exam.id] ?: 0)
@@ -133,22 +200,40 @@ class StudentExamService(
                 startAt = exam.startAt,
                 endAt = exam.endAt,
                 status = status,
-                questionCount = totalQuestions
+                questionCount = totalQuestions,
+                blockInfo = blockInfo
             )
         }
     }
 
-    @Transactional
     fun getExamDetailsForSolving(
         studentId: UUID,
         examId: Long,
         appFlavorHeader: String?
     ): TakeExamResponse {
         val now = Instant.now()
-        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
-        val appFlavor = parseAppFlavor(appFlavorHeader)
+        val appFlavor = AppFlavorParser.parse(appFlavorHeader)
 
-        val existingAttempt = examAttemptRepository.findByExamIdAndUserId(examId, studentId)
+        return try {
+            executeInTransaction {
+                loadOrCreateAttemptForSolving(studentId, examId, appFlavor, now)
+            }
+        } catch (_: DataIntegrityViolationException) {
+            executeInTransaction {
+                loadExistingAttemptForSolving(studentId, examId, now)
+            }
+        }
+    }
+
+    private fun loadOrCreateAttemptForSolving(
+        studentId: UUID,
+        examId: Long,
+        appFlavor: AppFlavor,
+        now: Instant
+    ): TakeExamResponse {
+        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
+
+        val existingAttempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
         val (attempt, attemptQuestions) = if (existingAttempt != null) {
             if (existingAttempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
                 throw ExamAlreadySubmittedException()
@@ -158,7 +243,19 @@ class StudentExamService(
         } else {
             val rules = examBlueprintRuleRepository.findByExamIdOrderByDisplayOrderAsc(examId)
             val pinned = examPinnedQuestionRepository.findByExamIdOrderByDisplayOrderAsc(examId)
-            val activePool = questionBankRepository.findActiveWithTopicByLevelId(exam.level.id)
+            val activePool = questionBankRepository.findActivePoolCandidatesByLevelId(exam.level.id).map {
+                QuestionPoolCandidate(
+                    id = it.getId(),
+                    levelId = it.getLevelId(),
+                    topicId = it.getTopicId(),
+                    lessonId = it.getLessonId(),
+                    questionType = it.getQuestionType(),
+                    difficulty = it.getDifficulty(),
+                    basePoints = it.getBasePoints(),
+                    rootQuestionId = it.getRootQuestionId(),
+                    isActive = it.getIsActive()
+                )
+            }
             val seenRootIds = examAttemptQuestionRepository.findSeenRootQuestionIdsByUserAndLevel(
                 userId = studentId,
                 levelId = exam.level.id
@@ -173,8 +270,11 @@ class StudentExamService(
                 appFlavor = appFlavor
             )
 
+            val chosenIds = sampled.map { it.questionId }.distinct()
+            val chosenQuestionsById = questionBankRepository.findWithTopicByIdIn(chosenIds).associateBy { it.id }
+
             val rawSum = sampled.fold(BigDecimal.ZERO) { acc, item -> acc.add(item.basePointsSnapshot) }
-            val createdAttempt = examAttemptRepository.save(
+            val createdAttempt = examAttemptRepository.saveAndFlush(
                 ExamAttempt(
                     exam = exam,
                     user = userRepository.getReferenceById(studentId),
@@ -186,9 +286,10 @@ class StudentExamService(
                 )
             )
             val questionEntities = sampled.map { item ->
+                val bankQuestion = chosenQuestionsById[item.questionId] ?: throw BankQuestionNotFoundException()
                 ExamAttemptQuestion(
                     attempt = createdAttempt,
-                    question = item.question,
+                    question = bankQuestion,
                     questionOrder = item.questionOrder,
                     basePointsSnapshot = item.basePointsSnapshot,
                     scaledPoints = item.scaledPoints,
@@ -200,92 +301,7 @@ class StudentExamService(
             createdAttempt to savedQuestions
         }
 
-        val questionIds = attemptQuestions.map { it.question.id }.distinct()
-        val optionsByQuestionId = if (questionIds.isEmpty()) {
-            emptyMap()
-        } else {
-            questionBankOptionRepository.findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(questionIds)
-                .groupBy { it.question.id }
-        }
-
-        val questionDtos = attemptQuestions.map { aq ->
-            val q = aq.question
-            val qOptions = optionsByQuestionId[q.id].orEmpty()
-            val seedRandom = Random(aq.optionsSeed)
-
-            val options = when (q.questionType) {
-                QuestionType.MULTIPLE_CHOICE_SINGLE,
-                QuestionType.MULTIPLE_CHOICE_MULTI -> {
-                    val ordered = if (q.shuffleOptions) qOptions.shuffled(seedRandom) else qOptions
-                    ordered.map { opt ->
-                        TakeExamOptionResponse(
-                            id = opt.id,
-                            optionText = opt.optionText,
-                            imageUrl = examMediaStorageService.toPublicUrl(opt.imageUrl)
-                        )
-                    }
-                }
-                QuestionType.ORDERING -> {
-                    qOptions.shuffled(seedRandom).map { opt ->
-                        TakeExamOptionResponse(
-                            id = opt.id,
-                            optionText = opt.optionText,
-                            imageUrl = examMediaStorageService.toPublicUrl(opt.imageUrl)
-                        )
-                    }
-                }
-                else -> emptyList()
-            }
-
-            val matchingLeft = if (q.questionType == QuestionType.MATCHING) {
-                qOptions.map { opt ->
-                    TakeExamOptionResponse(
-                        id = opt.id,
-                        optionText = opt.optionText,
-                        imageUrl = examMediaStorageService.toPublicUrl(opt.imageUrl)
-                    )
-                }
-            } else {
-                emptyList()
-            }
-
-            val matchingRight = if (q.questionType == QuestionType.MATCHING) {
-                qOptions.mapNotNull { opt ->
-                    val key = opt.matchKey
-                    val text = opt.matchText
-                    if (key != null && text != null) {
-                        TakeExamMatchingRightItemResponse(matchKey = key, text = text)
-                    } else {
-                        null
-                    }
-                }.shuffled(seedRandom)
-            } else {
-                emptyList()
-            }
-
-            val blankCount = if (q.questionType == QuestionType.FILL_IN_THE_BLANK) {
-                textNormalizer.extractBlankIndices(q.questionText).size
-            } else {
-                0
-            }
-
-            TakeExamQuestionResponse(
-                id = q.id,
-                questionType = q.questionType,
-                questionText = q.questionText,
-                questionOrder = aq.questionOrder,
-                scaledPoints = aq.scaledPoints,
-                hint = q.hint,
-                imageUrl = examMediaStorageService.toPublicUrl(q.imageUrl),
-                options = options,
-                matchingLeftItems = matchingLeft,
-                matchingRightItems = matchingRight,
-                blankCount = blankCount,
-                allowedFileTypes = q.allowedFileTypes,
-                maxAudioDurationSeconds = q.maxAudioDurationSeconds
-            )
-        }
-
+        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(attemptQuestions)
         return TakeExamResponse(
             id = exam.id,
             attemptId = attempt.id,
@@ -298,34 +314,64 @@ class StudentExamService(
         )
     }
 
-    @Transactional(readOnly = true)
+    private fun loadExistingAttemptForSolving(
+        studentId: UUID,
+        examId: Long,
+        now: Instant
+    ): TakeExamResponse {
+        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
+        val existingAttempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
+            ?: throw ExamAttemptNotFoundException()
+        if (existingAttempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
+            throw ExamAlreadySubmittedException()
+        }
+        val lockedQuestions = examAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(existingAttempt.id)
+        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(lockedQuestions)
+        return TakeExamResponse(
+            id = exam.id,
+            attemptId = existingAttempt.id,
+            title = exam.title,
+            description = exam.description,
+            totalScore = exam.totalScore,
+            startAt = exam.startAt,
+            endAt = exam.endAt,
+            questions = questionDtos
+        )
+    }
+
     fun uploadAnswerMedia(
         studentId: UUID,
         examId: Long,
         questionId: Long,
         file: MultipartFile
     ): ExamMediaUploadResponse {
-        loadAndValidateActiveExamForStudent(studentId, examId, Instant.now())
-        val attempt = examAttemptRepository.findByExamIdAndUserId(examId, studentId)
-            ?: throw ExamAttemptNotFoundException()
-        if (attempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
-            throw ExamAlreadySubmittedException()
+        val uploadSpec = executeInTransaction {
+            loadAndValidateActiveExamForStudent(studentId, examId, Instant.now())
+            val attempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
+                ?: throw ExamAttemptNotFoundException()
+            if (attempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
+                throw ExamAlreadySubmittedException()
+            }
+
+            val attemptQuestion = examAttemptQuestionRepository.findByAttemptIdAndQuestionId(attempt.id, questionId)
+                ?: throw ExamValidationException("error.exam.question_not_in_attempt")
+
+            val question = attemptQuestion.question
+            when (question.questionType) {
+                QuestionType.FILE_UPLOAD -> ExamMediaCategory.STUDENT_FILE to
+                    ExamAllowedFileTypes.resolveAllowedExtensions(question.allowedFileTypes)
+                QuestionType.AUDIO_RECORDING -> ExamMediaCategory.STUDENT_AUDIO to null
+                else -> throw ExamValidationException("error.exam.upload_not_allowed_for_question_type")
+            }
         }
 
-        val attemptQuestion = examAttemptQuestionRepository.findByAttemptIdAndQuestionId(attempt.id, questionId)
-            ?: throw ExamValidationException("error.exam.question_not_in_attempt")
-
-        val category = when (attemptQuestion.question.questionType) {
-            QuestionType.FILE_UPLOAD -> ExamMediaCategory.STUDENT_FILE
-            QuestionType.AUDIO_RECORDING -> ExamMediaCategory.STUDENT_AUDIO
-            else -> throw ExamValidationException("error.exam.upload_not_allowed_for_question_type")
-        }
-
+        val (category, allowedExtensionsOverride) = uploadSpec
         val stored = examMediaStorageService.uploadExamMedia(
             file = file,
             category = category,
             folderName = "exams/$examId/submissions/$studentId",
-            fileName = "q-${questionId}-${UUID.randomUUID()}"
+            fileName = "q-${questionId}-${UUID.randomUUID()}",
+            allowedExtensionsOverride = allowedExtensionsOverride
         )
         val publicUrl = examMediaStorageService.toPublicUrl(stored.relativePath) ?: stored.relativePath
         return ExamMediaUploadResponse(
@@ -337,6 +383,14 @@ class StudentExamService(
         )
     }
 
+    private fun <T : Any> executeInTransaction(action: () -> T): T {
+        lateinit var result: T
+        transactionOperations.executeWithoutResult {
+            result = action()
+        }
+        return result
+    }
+
     @Transactional
     fun submitExam(
         studentId: UUID,
@@ -344,19 +398,33 @@ class StudentExamService(
         request: SubmitExamRequest
     ): ExamSubmissionResponse {
         val now = Instant.now()
-        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
+        val (exam, _) = loadAndValidateStartedExamForStudent(studentId, examId, now)
 
-        val attempt = examAttemptRepository.findByExamIdAndUserId(examId, studentId)
+        val attempt = examAttemptRepository.findActiveByExamIdAndUserIdForUpdate(examId, studentId)
             ?: throw ExamAttemptNotFoundException()
         if (attempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
             throw ExamAlreadySubmittedException()
         }
 
+        val effectiveSubmittedAt = resolveSubmissionTimestamp(
+            request = request,
+            attempt = attempt,
+            exam = exam,
+            now = now
+        )
+
         val attemptQuestions = examAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(attempt.id)
         val requiredQuestionIds = attemptQuestions.map { it.question.id }.toSet()
         val answeredQuestionIds = request.answers.map { it.questionId }.toSet()
 
-        if (request.answers.size != requiredQuestionIds.size || requiredQuestionIds != answeredQuestionIds) {
+        val isForcedSubmit = request.submissionReason != ExamSubmissionReason.NORMAL
+        if (request.answers.size != answeredQuestionIds.size) {
+            throw ExamValidationException("error.exam.invalid_answer_format")
+        }
+        if (!requiredQuestionIds.containsAll(answeredQuestionIds)) {
+            throw ExamValidationException("error.exam.question_not_in_attempt")
+        }
+        if (!isForcedSubmit && requiredQuestionIds != answeredQuestionIds) {
             throw ExamValidationException("error.exam.all_questions_required")
         }
 
@@ -368,11 +436,11 @@ class StudentExamService(
             .findByQuestionIdInOrderByQuestionIdAscBlankIndexAscIdAsc(questionIds)
             .groupBy { it.question.id }
 
-        val attemptQuestionByQuestionId = attemptQuestions.associateBy { it.question.id }
-        val gradedPairs = request.answers.map { answerReq ->
-            val aq = attemptQuestionByQuestionId[answerReq.questionId]!!
-            val normalizedAnswerReq = answerReq.copy(
-                fileUrl = examMediaStorageService.toRelativePath(answerReq.fileUrl)
+        val answersByQuestionId = request.answers.associateBy { it.questionId }
+        val gradedPairs = attemptQuestions.map { aq ->
+            val rawAnswerReq = answersByQuestionId[aq.question.id] ?: emptySubmitAnswerRequest(aq.question.id)
+            val normalizedAnswerReq = rawAnswerReq.copy(
+                fileUrl = examMediaStorageService.toRelativePath(rawAnswerReq.fileUrl)
             )
             val result = examAutoGrader.grade(
                 examId = examId,
@@ -380,7 +448,8 @@ class StudentExamService(
                 attemptQuestion = aq,
                 request = normalizedAnswerReq,
                 options = optionsByQuestionId[aq.question.id].orEmpty(),
-                acceptedAnswers = acceptedByQuestionId[aq.question.id].orEmpty()
+                acceptedAnswers = acceptedByQuestionId[aq.question.id].orEmpty(),
+                forcedSubmit = isForcedSubmit
             )
             aq to result
         }
@@ -436,25 +505,115 @@ class StudentExamService(
         }
         val totalScore = if (hasPendingManual) null else autoGradedScore
 
-        examAttemptRepository.save(
+        val savedAttempt = examAttemptRepository.save(
             attempt.copy(
                 attemptStatus = ExamAttemptStatus.SUBMITTED,
-                submittedAt = now,
+                submittedAt = effectiveSubmittedAt,
                 gradingStatus = gradingStatus,
                 autoGradedScore = autoGradedScore,
                 manualGradedScore = null,
-                totalScore = totalScore
+                totalScore = totalScore,
+                submissionReason = request.submissionReason
             )
         )
+
+        val savedLog = examGradingLogRepository.save(
+            ExamGradingLog(
+                attempt = savedAttempt,
+                actionType = GradingActionType.AUTO_GRADED,
+                actor = null,
+                previousMaxScore = null,
+                newMaxScore = savedAttempt.maxPossibleScore,
+                previousTotalScore = null,
+                newTotalScore = totalScore,
+                createdAt = effectiveSubmittedAt
+            )
+        )
+        val autoGradedItems = savedAnswers
+            .filter { it.gradingStatus == AnswerGradingStatus.AUTO_GRADED }
+            .map { answer ->
+                ExamGradingLogItem(
+                    log = savedLog,
+                    answer = answer,
+                    questionOrder = answer.attemptQuestion.questionOrder,
+                    previousPoints = null,
+                    newPoints = answer.earnedPoints,
+                    previousFeedback = null,
+                    newFeedback = answer.graderFeedback
+                )
+            }
+        if (autoGradedItems.isNotEmpty()) {
+            examGradingLogItemRepository.saveAll(autoGradedItems)
+        }
 
         return ExamSubmissionResponse(
             attemptId = attempt.id,
             examId = exam.id,
-            submittedAt = now
+            submittedAt = effectiveSubmittedAt
+        )
+    }
+
+    private fun resolveSubmissionTimestamp(
+        request: SubmitExamRequest,
+        attempt: ExamAttempt,
+        exam: Exam,
+        now: Instant
+    ): Instant {
+        val clientSubmittedAt = request.submittedAt
+        if (clientSubmittedAt == null) {
+            if (now.isAfter(exam.endAt)) {
+                if (request.submissionReason == ExamSubmissionReason.NORMAL) {
+                    throw ExamEndedException()
+                }
+                return exam.endAt
+            }
+            return now
+        }
+
+        val minAllowed = attempt.startedAt.minusSeconds(SUBMISSION_CLOCK_SKEW_SECONDS)
+        val maxAllowed = now.plusSeconds(SUBMISSION_CLOCK_SKEW_SECONDS)
+        if (clientSubmittedAt.isBefore(minAllowed) || clientSubmittedAt.isAfter(maxAllowed)) {
+            throw ExamValidationException("error.exam.invalid_submission_time")
+        }
+
+        return when {
+            clientSubmittedAt.isBefore(attempt.startedAt) -> attempt.startedAt
+            clientSubmittedAt.isAfter(exam.endAt) -> exam.endAt
+            else -> clientSubmittedAt
+        }
+    }
+
+    private fun emptySubmitAnswerRequest(questionId: Long): SubmitAnswerRequest {
+        return SubmitAnswerRequest(
+            questionId = questionId,
+            answerText = null,
+            selectedBoolean = null,
+            selectedOptionIds = null,
+            matchedPairs = null,
+            orderedOptionIds = null,
+            blankAnswers = null,
+            fileUrl = null,
+            fileName = null,
+            fileMimeType = null,
+            fileSizeBytes = null,
+            audioDurationSeconds = null
         )
     }
 
     private fun loadAndValidateActiveExamForStudent(
+        studentId: UUID,
+        examId: Long,
+        now: Instant
+    ): Pair<Exam, User> {
+        val (exam, user) = loadAndValidateStartedExamForStudent(studentId, examId, now)
+        if (now.isAfter(exam.endAt)) {
+            throw ExamEndedException()
+        }
+
+        return exam to user
+    }
+
+    private fun loadAndValidateStartedExamForStudent(
         studentId: UUID,
         examId: Long,
         now: Instant
@@ -469,11 +628,12 @@ class StudentExamService(
         if (now.isBefore(exam.startAt)) {
             throw ExamNotStartedException()
         }
-        if (now.isAfter(exam.endAt)) {
-            throw ExamEndedException()
-        }
 
         return exam to user
+    }
+
+    private companion object {
+        const val SUBMISSION_CLOCK_SKEW_SECONDS = 60L
     }
 
     private fun validateStudentEligibility(user: User, exam: Exam) {
@@ -484,12 +644,30 @@ class StudentExamService(
         if (!isEnrolled || !matchesLevel || !matchesYear) {
             throw ExamNotEligibleException()
         }
-    }
 
-    private fun parseAppFlavor(headerValue: String?): AppFlavor {
-        return when (headerValue?.trim()?.uppercase()) {
-            "KIDS" -> AppFlavor.KIDS
-            else -> AppFlavor.ADULTS
+        val manuallyBlocked = examBlockedUserRepository.existsByExamIdAndUserId(exam.id, user.id)
+        if (manuallyBlocked) {
+            throw ExamBlockedException()
+        }
+
+        val minAttendancePercentage = exam.minAttendancePercentage
+        if (minAttendancePercentage != null) {
+            val requiredEventIds = examAttendanceEventRepository.findEventIdsByExamId(exam.id)
+            if (requiredEventIds.isNotEmpty()) {
+                val attendedEventIds = eventAttendeeRepository.findAttendedEventIdsByUserIdAndEventIdIn(
+                    userId = user.id,
+                    eventIds = requiredEventIds
+                )
+                val evaluation = examBlockEvaluator.evaluate(
+                    manuallyBlocked = false,
+                    minAttendancePercentage = minAttendancePercentage,
+                    requiredEventIds = requiredEventIds,
+                    attendedEventIds = attendedEventIds
+                )
+                if (evaluation.blocked) {
+                    throw ExamBlockedException()
+                }
+            }
         }
     }
 }
