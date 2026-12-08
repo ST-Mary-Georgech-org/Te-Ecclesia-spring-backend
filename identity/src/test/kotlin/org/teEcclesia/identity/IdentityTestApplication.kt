@@ -38,7 +38,18 @@ import org.teEcclesia.identity.service.SystemSettingService
 import org.teEcclesia.identity.service.UserCodeGenerator
 import org.teEcclesia.identity.service.UserValidationHelper
 import org.teEcclesia.identity.api.controller.InternalAuthController
+import org.springframework.transaction.PlatformTransactionManager
+import org.teEcclesia.identity.attendance.repository.ChurchServiceRepository
+import org.teEcclesia.identity.attendance.repository.EventAttendeeRepository
+import org.teEcclesia.identity.attendance.repository.RepeatedEventRepository
+import org.teEcclesia.identity.attendance.repository.ServiceEventRepository
+import org.teEcclesia.identity.attendance.service.AttendanceService
+import org.teEcclesia.identity.repository.ParentProfileRepository
+import org.teEcclesia.identity.repository.ScheduledNotificationRepository
 import org.teEcclesia.identity.repository.WhatsAppPendingTokenRepository
+import org.teEcclesia.identity.service.AdminNotificationService
+import org.teEcclesia.identity.service.RecurrenceCalculator
+import org.teEcclesia.identity.service.ScheduledNotificationService
 
 @SpringBootConfiguration
 @EnableAutoConfiguration
@@ -219,5 +230,62 @@ class IdentityTestApplication {
         )
     }
 
+    @Bean
+    fun attendanceService(
+        churchServiceRepository: ChurchServiceRepository,
+        serviceEventRepository: ServiceEventRepository,
+        eventAttendeeRepository: EventAttendeeRepository,
+        userRepository: UserRepository,
+        educationalStageRepository: EducationalStageRepository,
+        repeatedEventRepository: RepeatedEventRepository,
+        parentProfileRepository: ParentProfileRepository,
+        platformTransactionManager: PlatformTransactionManager
+    ): AttendanceService {
+        return AttendanceService(
+            churchServiceRepository = churchServiceRepository,
+            serviceEventRepository = serviceEventRepository,
+            eventAttendeeRepository = eventAttendeeRepository,
+            userRepository = userRepository,
+            educationalStageRepository = educationalStageRepository,
+            repeatedEventRepository = repeatedEventRepository,
+            parentProfileRepository = parentProfileRepository,
+            platformTransactionManager = platformTransactionManager,
+            cdnEndpoint = "https://cdn.test",
+            profileImageDirectory = "profile"
+        )
+    }
+
+    @Bean
+    fun adminNotificationService(
+        userRepository: UserRepository,
+        teEcclesiaEventPublisher: TeEcclesiaEventPublisher
+    ): AdminNotificationService {
+        return AdminNotificationService(
+            userRepository = userRepository,
+            eventPublisher = teEcclesiaEventPublisher
+        )
+    }
+
+    @Bean
+    fun recurrenceCalculator(): RecurrenceCalculator = RecurrenceCalculator()
+
+    @Bean
+    fun scheduledNotificationService(
+        scheduledNotificationRepository: ScheduledNotificationRepository,
+        educationalStageRepository: EducationalStageRepository,
+        adminNotificationService: AdminNotificationService,
+        recurrenceCalculator: RecurrenceCalculator,
+        platformTransactionManager: PlatformTransactionManager
+    ): ScheduledNotificationService {
+        return ScheduledNotificationService(
+            scheduledNotificationRepository = scheduledNotificationRepository,
+            educationalStageRepository = educationalStageRepository,
+            adminNotificationService = adminNotificationService,
+            recurrenceCalculator = recurrenceCalculator,
+            platformTransactionManager = platformTransactionManager,
+            cdnEndpoint = "https://cdn.test",
+            profileImageDirectory = "profile"
+        )
+    }
 }
 
