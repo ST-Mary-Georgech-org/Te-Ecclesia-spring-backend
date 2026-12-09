@@ -71,3 +71,7 @@ class QuestionTopicInUseException(
 class QuestionTopicLessonInUseException(
     message: String = "error.exam.lesson_in_use"
 ) : ConflictException(message)
+
+class DirectGradeConflictException(
+    message: String
+) : ConflictException(message)

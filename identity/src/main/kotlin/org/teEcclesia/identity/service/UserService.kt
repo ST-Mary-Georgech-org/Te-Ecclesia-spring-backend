@@ -125,6 +125,13 @@ class UserService(
             )
         } else emptyMap()
 
+        val responsibleDeaconsLevelsByKhademId = if (khademProfileId != null) {
+            userRepository.findResponsibleDeaconsLevelsByKhademProfileIds(listOf(khademProfileId)).groupBy(
+                { it.getProfileId() },
+                { it.toLookupResponse() }
+            )
+        } else emptyMap()
+
         val kahenProfileId = profile.getKahenProfileId()
         val educationalStagesByKahenId = if (kahenProfileId != null) {
             userRepository.findEducationalStagesByKahenProfileIds(listOf(kahenProfileId)).groupBy(
@@ -167,6 +174,7 @@ class UserService(
             childrenByParentId = childrenByParentId,
             responsibleStagesByKhademId = responsibleStagesByKhademId,
             responsibleYearsByKhademId = responsibleYearsByKhademId,
+            responsibleDeaconsLevelsByKhademId = responsibleDeaconsLevelsByKhademId,
             educationalStagesByKahenId = educationalStagesByKahenId,
             deaconsSchoolRecord = deaconsRecord
         )
@@ -337,6 +345,15 @@ class UserService(
             emptyMap()
         }
 
+        val responsibleDeaconsLevelsByKhademId = if (khademProfileIds.isNotEmpty()) {
+            userRepository.findResponsibleDeaconsLevelsByKhademProfileIds(khademProfileIds).groupBy(
+                { it.getProfileId() },
+                { it.toLookupResponse() }
+            )
+        } else {
+            emptyMap()
+        }
+
         val kahenProfileIds = profiles.mapNotNull { it.getKahenProfileId() }
         val educationalStagesByKahenId = if (kahenProfileIds.isNotEmpty()) {
             userRepository.findEducationalStagesByKahenProfileIds(kahenProfileIds).groupBy(
@@ -364,6 +381,7 @@ class UserService(
                 childrenByParentId = childrenByParentId,
                 responsibleStagesByKhademId = responsibleStagesByKhademId,
                 responsibleYearsByKhademId = responsibleYearsByKhademId,
+                responsibleDeaconsLevelsByKhademId = responsibleDeaconsLevelsByKhademId,
                 educationalStagesByKahenId = educationalStagesByKahenId
             )
         }
@@ -389,7 +407,9 @@ class UserService(
         }
         
         if (request?.updateProfileData != null) {
-            user = updateUserData(user, request.updateProfileData)
+            val tokenRole = SecurityContextUtils.getCurrentUserRole()
+            val isCallerAdmin = tokenRole == UserRole.ADMIN || (callerId != null && findRoleById(callerId) == UserRole.ADMIN)
+            user = updateUserData(user, request.updateProfileData, isCallerAdmin = isCallerAdmin)
         }
         
         val finalImageUrl = when {
@@ -471,7 +491,7 @@ class UserService(
         
         var user = target
         if (request.updateProfileData != null) {
-            user = updateUserData(user, request.updateProfileData)
+            user = updateUserData(user, request.updateProfileData, isCallerAdmin = isCallerAdmin)
             
             if (!request.updateProfileData.password.isNullOrBlank()) {
                 user = user.copy(passwordHash = passwordEncoder.encode(request.updateProfileData.password)!!)
@@ -589,7 +609,7 @@ class UserService(
         eventPublisher.publish(savedUser.toUserUpdatedEvent())
     }
 
-    private fun updateUserData(originalUser: User, updateData: RegisterRequest): User {
+    private fun updateUserData(originalUser: User, updateData: RegisterRequest, isCallerAdmin: Boolean): User {
         var user = originalUser
         userValidationHelper.validateUserUniqueness(
             phone = updateData.phone,
@@ -741,10 +761,33 @@ class UserService(
                 } ?: emptyList()
                 val currentKhadem = user.khademProfile
                 if (currentKhadem != null) {
+                    val targetCanManageExams = if (isCallerAdmin) {
+                        adminKhademDto.canManageExams ?: currentKhadem.canManageExams
+                    } else {
+                        currentKhadem.canManageExams
+                    }
+                    val targetCanManageAllExamLevels = if (isCallerAdmin) {
+                        adminKhademDto.canManageAllExamLevels ?: currentKhadem.canManageAllExamLevels
+                    } else {
+                        currentKhadem.canManageAllExamLevels
+                    }
+                    val targetResponsibleDeaconsLevels = if (isCallerAdmin) {
+                        adminKhademDto.responsibleDeaconsSchoolLevelIds?.let { ids ->
+                            if (ids.isEmpty()) emptyList() else deaconsSchoolLevelRepository.findAllById(ids.distinct())
+                        } ?: currentKhadem.responsibleDeaconsSchoolLevels
+                    } else {
+                        currentKhadem.responsibleDeaconsSchoolLevels
+                    }
+                    if (isCallerAdmin && targetCanManageExams && !targetCanManageAllExamLevels && targetResponsibleDeaconsLevels.isEmpty()) {
+                        throw IllegalArgumentException("error.permission.exam_levels_required")
+                    }
                     val updatedKhadem = currentKhadem.copy(
                         canApproveRequests = adminKhademDto.canApproveRequests ?: false,
                         responsibleStages = responsibleStages.toMutableList(),
-                        responsibleYears = responsibleYears.toMutableList()
+                        responsibleYears = responsibleYears.toMutableList(),
+                        canManageExams = targetCanManageExams,
+                        canManageAllExamLevels = targetCanManageAllExamLevels,
+                        responsibleDeaconsSchoolLevels = targetResponsibleDeaconsLevels.toMutableList()
                     )
                     user = user.copy(khademProfile = updatedKhadem)
                 }

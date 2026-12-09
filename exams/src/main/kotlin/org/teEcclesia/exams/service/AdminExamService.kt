@@ -53,6 +53,7 @@ import org.teEcclesia.exams.entity.enums.AdminExamStatus
 import org.teEcclesia.exams.entity.enums.AdminSubmissionFilterStatus
 import org.teEcclesia.exams.entity.enums.AnswerGradingStatus
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
+import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
@@ -124,8 +125,16 @@ class AdminExamService(
 ) {
 
     @Transactional(readOnly = true)
-    fun getLevelsWithExamCount(pageable: Pageable): Page<DeaconsSchoolLevelExamCountResponse> {
-        return examRepository.findLevelsWithExamCount(pageable).map { projection ->
+    fun getLevelsWithExamCount(
+        pageable: Pageable,
+        scope: ExamAccessScope
+    ): Page<DeaconsSchoolLevelExamCountResponse> {
+        val page = if (scope.isFullAccess) {
+            examRepository.findLevelsWithExamCount(pageable)
+        } else {
+            examRepository.findLevelsWithExamCountByLevelIds(scope.allowedLevelIds, pageable)
+        }
+        return page.map { projection ->
             DeaconsSchoolLevelExamCountResponse(
                 id = projection.getId(),
                 name = projection.getName(),
@@ -182,11 +191,15 @@ class AdminExamService(
                 defaultTopicId = exam.getDefaultTopicId(),
                 defaultTopicName = exam.getDefaultTopicName(),
                 totalScore = exam.getTotalScore(),
+                passingScore = exam.getPassingScore(),
+                examType = exam.getExamType(),
                 shuffleQuestions = exam.getShuffleQuestions(),
                 targetYearIds = targetYearsMap[exam.getId()].orEmpty(),
                 startAt = exam.getStartAt(),
                 endAt = exam.getEndAt(),
                 status = resolveAdminExamStatus(exam.getStartAt(), exam.getEndAt(), now),
+                resultsPublished = exam.getResultsPublishedAt() != null,
+                resultsPublishedAt = exam.getResultsPublishedAt(),
                 questionCount = totalQuestions,
                 submissionCount = stats?.getSubmissionCount()?.toInt() ?: 0,
                 pendingReviewCount = stats?.getPendingReviewCount()?.toInt() ?: 0
@@ -219,11 +232,18 @@ class AdminExamService(
 
     @Transactional
     fun createExam(creatorId: UUID, request: CreateExamRequest): AdminExamDetailResponse {
-        val targetYears = validateExamRequestAndLoadYears(request)
+        val examType = request.examType ?: ExamType.ONLINE
+        val targetYears = validateExamRequestAndLoadYears(request, examType)
         val (blockedUsers, attendanceEvents) = validateAndLoadBlockingTargets(request)
         val topicsById = loadTopicsById(request)
         val lessonsById = loadLessonsById(request)
-        validateBlueprint(request)
+        if (examType == ExamType.DIRECT_GRADE) {
+            if (request.blueprintRules.isNotEmpty() || request.pinnedQuestions.isNotEmpty()) {
+                throw ExamValidationException("error.exam.direct_grade_no_questions")
+            }
+        } else {
+            validateBlueprint(request)
+        }
 
         val levelRef = levelRepository.getReferenceById(request.levelId)
         val userRef = userRepository.getReferenceById(creatorId)
@@ -237,7 +257,9 @@ class AdminExamService(
                 defaultTopic = defaultTopic,
                 targetYears = targetYears,
                 totalScore = request.totalScore,
-                shuffleQuestions = request.shuffleQuestions,
+                passingScore = request.passingScore,
+                examType = examType,
+                shuffleQuestions = if (examType == ExamType.DIRECT_GRADE) false else request.shuffleQuestions,
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
                 endAt = request.endAt,
@@ -260,14 +282,21 @@ class AdminExamService(
 
     @Transactional
     fun updateExam(examId: Long, request: CreateExamRequest): AdminExamDetailResponse {
-        if (!examRepository.existsById(examId)) {
-            throw ExamNotFoundException()
+        val managedExam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
+        if (request.examType != null && request.examType != managedExam.examType) {
+            throw ExamValidationException("error.exam.cannot_change_exam_type")
         }
-        val targetYears = validateExamRequestAndLoadYears(request)
+        val targetYears = validateExamRequestAndLoadYears(request, managedExam.examType)
         val (blockedUsers, attendanceEvents) = validateAndLoadBlockingTargets(request)
         val topicsById = loadTopicsById(request)
         val lessonsById = loadLessonsById(request)
-        validateBlueprint(request)
+        if (managedExam.examType == ExamType.DIRECT_GRADE) {
+            if (request.blueprintRules.isNotEmpty() || request.pinnedQuestions.isNotEmpty()) {
+                throw ExamValidationException("error.exam.direct_grade_no_questions")
+            }
+        } else {
+            validateBlueprint(request)
+        }
 
         examBlueprintRuleRepository.deleteLessonLinksByExamId(examId)
         examBlueprintRuleRepository.deleteByExamId(examId)
@@ -275,7 +304,6 @@ class AdminExamService(
         examBlockedUserRepository.deleteByExamId(examId)
         examAttendanceEventRepository.deleteByExamId(examId)
 
-        val managedExam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
         val levelRef = if (request.levelId == managedExam.level.id) {
             managedExam.level
         } else {
@@ -293,7 +321,8 @@ class AdminExamService(
                 defaultTopic = defaultTopicRef,
                 targetYears = managedTargetYears,
                 totalScore = request.totalScore,
-                shuffleQuestions = request.shuffleQuestions,
+                passingScore = request.passingScore,
+                shuffleQuestions = if (managedExam.examType == ExamType.DIRECT_GRADE) false else request.shuffleQuestions,
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
                 endAt = request.endAt
@@ -327,6 +356,9 @@ class AdminExamService(
     @Transactional(readOnly = true)
     fun previewExamAsStudent(examId: Long, appFlavorHeader: String?): TakeExamResponse {
         val exam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
+        if (exam.examType == ExamType.DIRECT_GRADE) {
+            throw ExamValidationException("error.exam.direct_grade_no_preview")
+        }
         val appFlavor = AppFlavorParser.parse(appFlavorHeader)
         val rules = examBlueprintRuleRepository.findByExamIdOrderByDisplayOrderAsc(examId)
         val pinned = examPinnedQuestionRepository.findByExamIdOrderByDisplayOrderAsc(examId)
@@ -360,8 +392,21 @@ class AdminExamService(
         )
     }
 
-    private fun validateExamRequestAndLoadYears(request: CreateExamRequest): Set<DeaconsSchoolYear> {
-        if (!request.endAt.isAfter(request.startAt)) {
+    private fun validateExamRequestAndLoadYears(
+        request: CreateExamRequest,
+        examType: ExamType
+    ): Set<DeaconsSchoolYear> {
+        if (request.passingScore != null) {
+            if (request.passingScore < BigDecimal.ZERO || request.passingScore > request.totalScore) {
+                throw ExamValidationException("error.exam.invalid_passing_score")
+            }
+        }
+        val validTimeRange = if (examType == ExamType.DIRECT_GRADE) {
+            !request.endAt.isBefore(request.startAt)
+        } else {
+            request.endAt.isAfter(request.startAt)
+        }
+        if (!validTimeRange) {
             throw ExamValidationException("error.exam.invalid_time_range")
         }
         val distinctYearIds = request.targetYearIds.distinct()
@@ -588,11 +633,17 @@ class AdminExamService(
             defaultTopicId = defaultTopic?.id,
             defaultTopicName = defaultTopic?.name,
             totalScore = exam.totalScore,
+            passingScore = exam.passingScore,
+            examType = exam.examType,
             shuffleQuestions = exam.shuffleQuestions,
             targetYearIds = targetYears.map { it.id },
             startAt = exam.startAt,
             endAt = exam.endAt,
             status = resolveAdminExamStatus(exam.startAt, exam.endAt, now),
+            resultsPublished = exam.resultsPublishedAt != null,
+            resultsPublishedAt = exam.resultsPublishedAt,
+            resultVisibilityMode = exam.resultVisibilityMode,
+            showCorrectAnswers = exam.showCorrectAnswers,
             blueprintRules = rules.sortedBy { it.displayOrder }.map { rule ->
                 AdminBlueprintRuleResponse(
                     id = rule.id,

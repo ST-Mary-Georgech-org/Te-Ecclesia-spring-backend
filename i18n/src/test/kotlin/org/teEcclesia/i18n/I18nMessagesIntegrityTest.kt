@@ -111,7 +111,7 @@ class I18nMessagesIntegrityTest {
             "messages_ar.properties",
             "messages_en.properties"
         )
-        val KEY_REGEX = Regex("""["{]((?:error|validation)\.[a-z0-9_.]+)["}]""")
+        val KEY_REGEX = Regex("""["{]((?:error|validation|warning)\.[a-z0-9_.]+)["}]""")
         val FRAMEWORK_KEYS = setOf(
             "jakarta.validation.constraints.NotBlank.message",
             "jakarta.validation.constraints.NotEmpty.message",

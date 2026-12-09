@@ -14,6 +14,10 @@ open class UnauthorizedException(
     message: String = "error.auth.unauthorized"
 ) : AuthenticationException(message)
 
+class AccountBlockedException(
+    message: String = "error.auth.account_banned"
+) : AuthenticationException(message)
+
 class UserAlreadyExistsException(
     message: String = "error.auth.user_already_exists"
 ) : AuthenticationException(message)

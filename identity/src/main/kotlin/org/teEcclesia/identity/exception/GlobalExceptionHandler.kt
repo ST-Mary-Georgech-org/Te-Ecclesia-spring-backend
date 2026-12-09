@@ -1,6 +1,7 @@
 package org.teEcclesia.identity.exception
 
 import org.slf4j.LoggerFactory
+import org.teEcclesia.identity.api.dto.response.ApiErrorStatus
 import org.teEcclesia.identity.api.dto.response.ErrorResponse
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -57,6 +58,13 @@ class GlobalExceptionHandler(
         val message = resolveMessage(ex.message, "error.auth.token_expired", "انتهت صلاحية الجلسة، يرجى تسجيل الدخول مرة أخرى")
         val error = ErrorResponse(message, HttpStatus.UNAUTHORIZED.value())
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error)
+    }
+
+    @ExceptionHandler(AccountBlockedException::class)
+    fun handleAccountBlocked(ex: AccountBlockedException): ResponseEntity<ErrorResponse> {
+        val message = resolveMessage(ex.message, "error.auth.account_banned", "تم حظر هذا الحساب")
+        val error = ErrorResponse(message, ApiErrorStatus.ACCOUNT_BLOCKED)
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(error)
     }
 
     @ExceptionHandler(UnauthorizedException::class)

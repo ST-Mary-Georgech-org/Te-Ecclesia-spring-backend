@@ -44,7 +44,7 @@ val verifyI18nMessages = tasks.register("verifyI18nMessages") {
 
     doLast {
         val baseFile = "messages.properties"
-        val keyRegex = Regex("""["{]((?:error|validation)\.[a-z0-9_.]+)["}]""")
+        val keyRegex = Regex("""["{]((?:error|validation|warning)\.[a-z0-9_.]+)["}]""")
         val frameworkKeys = setOf(
             "jakarta.validation.constraints.NotBlank.message",
             "jakarta.validation.constraints.NotEmpty.message",

@@ -62,11 +62,12 @@ class SecurityConfig(
                     "/error",
                     "/"
                 ).permitAll()
+                it.requestMatchers("/api/v1/exams/admin/managers/**").hasRole("ADMIN")
+                it.requestMatchers("/api/v1/exams/admin/**").hasAnyRole("ADMIN", "KHADEM")
                 it.requestMatchers(
                     "/api/v1/audit/**",
                     "/api/v1/admin/**",
                     "/api/v1/identity/admin/**",
-                    "/api/v1/exams/admin/**",
                     "/api/v1/manage-lookups/**"
                 ).hasRole("ADMIN")
                 it.anyRequest().authenticated()

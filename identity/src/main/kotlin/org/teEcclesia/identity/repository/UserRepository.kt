@@ -17,6 +17,7 @@ import org.springframework.data.jpa.repository.EntityGraph
 import org.teEcclesia.identity.attendance.repository.projection.AttendeeCandidateProjection
 import org.teEcclesia.identity.repository.projection.ParentChildProjection
 import org.teEcclesia.identity.repository.projection.PriestSummaryProjection
+import org.teEcclesia.identity.repository.projection.ProfileDeaconsLevelLookupProjection
 import org.teEcclesia.identity.repository.projection.ProfileStageLookupProjection
 import org.teEcclesia.identity.repository.projection.ProfileYearLookupProjection
 import org.teEcclesia.identity.repository.projection.UserEmailProjection
@@ -145,6 +146,8 @@ interface UserRepository : JpaRepository<User, UUID> {
 
                 kp.id as khademProfileId,
                 kp.canApproveRequests as khademCanApproveRequests,
+                kp.canManageExams as khademCanManageExams,
+                kp.canManageAllExamLevels as khademCanManageAllExamLevels,
                 ks.id as khademStageId,
                 ks.nameAr as khademStageNameAr,
                 ks.nameEn as khademStageNameEn,
@@ -299,6 +302,8 @@ interface UserRepository : JpaRepository<User, UUID> {
 
                 kp.id as khademProfileId,
                 kp.canApproveRequests as khademCanApproveRequests,
+                kp.canManageExams as khademCanManageExams,
+                kp.canManageAllExamLevels as khademCanManageAllExamLevels,
                 ks.id as khademStageId,
                 ks.nameAr as khademStageNameAr,
                 ks.nameEn as khademStageNameEn,
@@ -427,6 +432,14 @@ interface UserRepository : JpaRepository<User, UUID> {
         WHERE kp.id IN :khademProfileIds
     """)
     fun findResponsibleYearsByKhademProfileIds(@Param("khademProfileIds") khademProfileIds: Collection<Long>): List<ProfileYearLookupProjection>
+
+    @Query("""
+        SELECT kp.id as profileId, l.id as id, l.name as name
+        FROM KhademProfile kp
+        JOIN kp.responsibleDeaconsSchoolLevels l
+        WHERE kp.id IN :khademProfileIds
+    """)
+    fun findResponsibleDeaconsLevelsByKhademProfileIds(@Param("khademProfileIds") khademProfileIds: Collection<Long>): List<ProfileDeaconsLevelLookupProjection>
 
     @Query("""
         SELECT kp.id as profileId, s.id as id, s.nameAr as nameAr, s.nameEn as nameEn 
