@@ -60,6 +60,8 @@ interface UserProfileProjection {
     // Khadem Profile
     fun getKhademProfileId(): Long?
     fun getKhademCanApproveRequests(): Boolean?
+    fun getKhademCanManageExams(): Boolean?
+    fun getKhademCanManageAllExamLevels(): Boolean?
     fun getKhademStageId(): Long?
     fun getKhademStageNameAr(): String?
     fun getKhademStageNameEn(): String?
@@ -149,8 +151,11 @@ interface KhademProfileProjection {
     fun getEducationalStage(): StageLookupProjection
     fun getEducationalYear(): YearLookupProjection?
     fun getCanApproveRequests(): Boolean
+    fun getCanManageExams(): Boolean
+    fun getCanManageAllExamLevels(): Boolean
     fun getResponsibleStages(): List<StageLookupProjection>
     fun getResponsibleYears(): List<YearLookupProjection>
+    fun getResponsibleDeaconsSchoolLevels(): List<DeaconsLevelLookupProjection>
 }
 
 interface KahenProfileProjection {
@@ -209,6 +214,17 @@ interface ProfileYearLookupProjection {
     fun getNameAr(): String
     fun getNameEn(): String
     fun getWhatsAppLink(): String?
+}
+
+interface DeaconsLevelLookupProjection {
+    fun getId(): Long
+    fun getName(): String
+}
+
+interface ProfileDeaconsLevelLookupProjection {
+    fun getProfileId(): Long
+    fun getId(): Long
+    fun getName(): String
 }
 
 interface PriestSummaryProjection {

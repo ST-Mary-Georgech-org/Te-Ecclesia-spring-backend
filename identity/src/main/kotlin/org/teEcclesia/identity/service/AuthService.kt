@@ -12,6 +12,7 @@ import org.teEcclesia.identity.api.dto.response.RegisterResponse
 import org.teEcclesia.identity.api.dto.response.TokenResponse
 import org.teEcclesia.identity.api.dto.response.InitiateWhatsAppVerificationResponse
 import org.teEcclesia.identity.entity.*
+import org.teEcclesia.identity.exception.AccountBlockedException
 import org.teEcclesia.identity.exception.InvalidCredentialsException
 import org.teEcclesia.identity.exception.TokenExpiredException
 import org.teEcclesia.identity.exception.UnauthorizedException
@@ -547,8 +548,8 @@ class AuthService(
                     throw PhoneNotVerifiedException(token = tempToken, refreshToken = refreshToken)
                 }
             }
-            UserStatus.REJECTED -> throw UnauthorizedException("error.auth.account_rejected")
-            UserStatus.BANNED -> throw UnauthorizedException("error.auth.account_banned")
+            UserStatus.REJECTED -> throw AccountBlockedException("error.auth.account_rejected")
+            UserStatus.BANNED -> throw AccountBlockedException("error.auth.account_banned")
             UserStatus.APPROVED -> {
                 // If it's approved but phone or email is not verified, block them.
                 if (!user.getIsPhoneVerified()) {

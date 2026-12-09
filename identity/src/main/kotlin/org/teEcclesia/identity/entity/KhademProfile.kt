@@ -2,6 +2,7 @@ package org.teEcclesia.identity.entity
 
 import com.fasterxml.jackson.annotation.JsonIgnore
 import jakarta.persistence.*
+import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
 import org.teEcclesia.identity.entity.lookups.EducationalStage
 import org.teEcclesia.identity.entity.lookups.EducationalYear
 
@@ -52,5 +53,21 @@ data class KhademProfile(
         joinColumns = [JoinColumn(name = "khadem_profile_id")],
         inverseJoinColumns = [JoinColumn(name = "educational_year_id")]
     )
-    val responsibleYears: List<EducationalYear> = emptyList()
+    val responsibleYears: List<EducationalYear> = emptyList(),
+
+    @Column(name = "can_manage_exams", nullable = false)
+    val canManageExams: Boolean = false,
+
+    @Column(name = "can_manage_all_exam_levels", nullable = false)
+    val canManageAllExamLevels: Boolean = false,
+
+    @BatchSize(size = 25)
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(
+        name = "khadem_responsible_deacons_levels",
+        schema = "identity",
+        joinColumns = [JoinColumn(name = "khadem_profile_id")],
+        inverseJoinColumns = [JoinColumn(name = "deacons_school_level_id")]
+    )
+    val responsibleDeaconsSchoolLevels: List<DeaconsSchoolLevel> = emptyList()
 )

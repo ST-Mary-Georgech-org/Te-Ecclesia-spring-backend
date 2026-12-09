@@ -10,6 +10,7 @@ import org.springframework.context.support.ReloadableResourceBundleMessageSource
 import org.springframework.http.HttpStatus
 import org.springframework.security.access.AccessDeniedException
 import org.teEcclesia.i18n.I18nService
+import org.teEcclesia.identity.api.dto.response.ApiErrorStatus
 import java.util.Locale
 
 class GlobalExceptionHandlerTest {
@@ -67,7 +68,21 @@ class GlobalExceptionHandlerTest {
     fun `handleAccessDenied returns Arabic forbidden message`() {
         val response = handler.handleAccessDenied(AccessDeniedException("Forbidden"))
         assertThat(response.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(response.body?.status).isEqualTo(HttpStatus.FORBIDDEN.value())
         assertThat(response.body?.message).isEqualTo("ليس لديك الصلاحية لتنفيذ هذا الإجراء")
+    }
+
+    @Test
+    fun `handleAccountBlocked returns 403 with ACCOUNT_BLOCKED status 1003`() {
+        val bannedResponse = handler.handleAccountBlocked(AccountBlockedException("error.auth.account_banned"))
+        assertThat(bannedResponse.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(bannedResponse.body?.status).isEqualTo(ApiErrorStatus.ACCOUNT_BLOCKED)
+        assertThat(bannedResponse.body?.message).isEqualTo("تم حظر هذا الحساب")
+
+        val rejectedResponse = handler.handleAccountBlocked(AccountBlockedException("error.auth.account_rejected"))
+        assertThat(rejectedResponse.statusCode).isEqualTo(HttpStatus.FORBIDDEN)
+        assertThat(rejectedResponse.body?.status).isEqualTo(ApiErrorStatus.ACCOUNT_BLOCKED)
+        assertThat(rejectedResponse.body?.message).isEqualTo("تم رفض الحساب من قبل الإدارة")
     }
 
     @Test

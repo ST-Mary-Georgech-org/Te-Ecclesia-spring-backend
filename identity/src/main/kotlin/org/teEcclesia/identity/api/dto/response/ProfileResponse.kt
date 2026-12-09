@@ -132,6 +132,11 @@ fun User.toProfileResponse(
                 responsibleYears = it.responsibleYears.map { year ->
                     val yName = if (lang.startsWith("en", ignoreCase = true)) year.nameEn else year.nameAr
                     LookupResponse(year.id, yName, whatsAppLink = year.whatsAppLink)
+                },
+                canManageExams = it.canManageExams,
+                canManageAllExamLevels = it.canManageAllExamLevels,
+                responsibleDeaconsSchoolLevels = it.responsibleDeaconsSchoolLevels.map { level ->
+                    LookupResponse(level.id, level.name, whatsAppLink = null)
                 }
             )
         } else null,
@@ -199,6 +204,7 @@ fun UserProfileProjection.toProfileResponse(
     childrenByParentId: Map<Long, List<UserSummaryResponse>> = emptyMap(),
     responsibleStagesByKhademId: Map<Long, List<LookupResponse>> = emptyMap(),
     responsibleYearsByKhademId: Map<Long, List<LookupResponse>> = emptyMap(),
+    responsibleDeaconsLevelsByKhademId: Map<Long, List<LookupResponse>> = emptyMap(),
     educationalStagesByKahenId: Map<Long, List<LookupResponse>> = emptyMap(),
     deaconsSchoolRecord: DeaconsSchoolRecordResponse? = null
 ): ProfileResponse {
@@ -255,7 +261,10 @@ fun UserProfileProjection.toProfileResponse(
                 },
                 canApproveRequests = getKhademCanApproveRequests() ?: false,
                 responsibleStages = responsibleStagesByKhademId[khId] ?: emptyList(),
-                responsibleYears = responsibleYearsByKhademId[khId] ?: emptyList()
+                responsibleYears = responsibleYearsByKhademId[khId] ?: emptyList(),
+                canManageExams = getKhademCanManageExams() ?: false,
+                canManageAllExamLevels = getKhademCanManageAllExamLevels() ?: false,
+                responsibleDeaconsSchoolLevels = responsibleDeaconsLevelsByKhademId[khId] ?: emptyList()
             )
         } else null,
         kahenProfile = if (getRole() == UserRole.KAHEN) getKahenProfileId()?.let { kahenId ->
@@ -371,13 +380,24 @@ fun ProfileYearLookupProjection.toLookupResponse(lang: String): LookupResponse {
     return LookupResponse(getId(), name, whatsAppLink = getWhatsAppLink())
 }
 
+fun ProfileDeaconsLevelLookupProjection.toLookupResponse(): LookupResponse {
+    return LookupResponse(getId(), getName(), whatsAppLink = null)
+}
+
+fun DeaconsLevelLookupProjection.toLookupResponse(): LookupResponse {
+    return LookupResponse(getId(), getName(), whatsAppLink = null)
+}
+
 private fun KhademProfileProjection.toKhademProfileResponse(lang: String): KhademProfileResponse {
     return KhademProfileResponse(
         educationalStage = getEducationalStage().toLookupResponse(lang),
         educationalYear = getEducationalYear()?.toLookupResponse(lang),
         canApproveRequests = getCanApproveRequests(),
         responsibleStages = getResponsibleStages().map { it.toLookupResponse(lang) },
-        responsibleYears = getResponsibleYears().map { it.toLookupResponse(lang) }
+        responsibleYears = getResponsibleYears().map { it.toLookupResponse(lang) },
+        canManageExams = getCanManageExams(),
+        canManageAllExamLevels = getCanManageAllExamLevels(),
+        responsibleDeaconsSchoolLevels = getResponsibleDeaconsSchoolLevels().map { it.toLookupResponse() }
     )
 }
 
