@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile
 import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
 import org.teEcclesia.exams.api.dto.response.ExamSubmissionResponse
+import org.teEcclesia.exams.api.dto.response.StudentExamResultDetailResponse
 import org.teEcclesia.exams.api.dto.response.StudentExamSummaryResponse
 import org.teEcclesia.exams.api.dto.response.TakeExamResponse
 import org.teEcclesia.exams.service.StudentExamService
@@ -63,5 +64,13 @@ class StudentExamController(
         @Valid @RequestBody request: SubmitExamRequest
     ): ResponseEntity<ExamSubmissionResponse> {
         return ResponseEntity.ok(studentExamService.submitExam(userId, examId, request))
+    }
+
+    @GetMapping("/{examId}/my-result")
+    fun getMyResult(
+        @AuthenticationPrincipal userId: UUID,
+        @PathVariable examId: Long
+    ): ResponseEntity<StudentExamResultDetailResponse> {
+        return ResponseEntity.ok(studentExamService.getMyResult(userId, examId))
     }
 }

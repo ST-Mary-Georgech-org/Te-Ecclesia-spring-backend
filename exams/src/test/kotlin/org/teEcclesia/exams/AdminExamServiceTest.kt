@@ -34,6 +34,7 @@ import org.teEcclesia.exams.entity.UserTestHelper
 import org.teEcclesia.exams.entity.enums.AdminExamStatus
 import org.teEcclesia.exams.entity.enums.AnswerGradingStatus
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
+import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
@@ -163,6 +164,9 @@ class AdminExamServiceTest {
         every { projection.getTotalScore() } returns BigDecimal("40.00")
         every { projection.getDefaultTopicId() } returns 5L
         every { projection.getDefaultTopicName() } returns "طقس"
+        every { projection.getPassingScore() } returns null
+        every { projection.getExamType() } returns ExamType.ONLINE
+        every { projection.getResultsPublishedAt() } returns null
         every { projection.getShuffleQuestions() } returns true
         every { projection.getStartAt() } returns now.minusSeconds(60)
         every { projection.getEndAt() } returns now.plusSeconds(3600)

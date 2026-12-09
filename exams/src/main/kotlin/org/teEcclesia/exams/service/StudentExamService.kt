@@ -13,7 +13,11 @@ import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
 import org.teEcclesia.exams.api.dto.response.ExamSubmissionResponse
 import org.teEcclesia.exams.api.dto.response.StudentExamBlockInfoResponse
+import org.teEcclesia.exams.api.dto.response.StudentExamResultDetailResponse
 import org.teEcclesia.exams.api.dto.response.StudentExamSummaryResponse
+import org.teEcclesia.exams.api.dto.response.StudentResultBlankReviewResponse
+import org.teEcclesia.exams.api.dto.response.StudentResultOptionReviewResponse
+import org.teEcclesia.exams.api.dto.response.StudentResultQuestionReviewResponse
 import org.teEcclesia.exams.api.dto.response.TakeExamResponse
 import org.teEcclesia.exams.engine.AppFlavorParser
 import org.teEcclesia.exams.engine.ExamAllowedFileTypes
@@ -22,6 +26,7 @@ import org.teEcclesia.exams.engine.ExamAutoGrader
 import org.teEcclesia.exams.engine.ExamBlockEvaluator
 import org.teEcclesia.exams.engine.ExamQuestionResponseMapper
 import org.teEcclesia.exams.engine.QuestionPoolCandidate
+import org.teEcclesia.exams.engine.TextNormalizer
 import org.teEcclesia.exams.entity.Exam
 import org.teEcclesia.exams.entity.ExamAnswer
 import org.teEcclesia.exams.entity.ExamAnswerSelection
@@ -29,13 +34,18 @@ import org.teEcclesia.exams.entity.ExamAttempt
 import org.teEcclesia.exams.entity.ExamAttemptQuestion
 import org.teEcclesia.exams.entity.ExamGradingLog
 import org.teEcclesia.exams.entity.ExamGradingLogItem
+import org.teEcclesia.exams.entity.QuestionBankAcceptedAnswer
+import org.teEcclesia.exams.entity.QuestionBankOption
 import org.teEcclesia.exams.entity.enums.AnswerGradingStatus
 import org.teEcclesia.exams.entity.enums.AppFlavor
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
 import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
+import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.entity.enums.ResultVisibilityMode
 import org.teEcclesia.exams.entity.enums.StudentExamStatus
+import org.teEcclesia.exams.entity.enums.StudentResultStatus
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import org.teEcclesia.exams.exception.BankQuestionNotFoundException
 import org.teEcclesia.exams.exception.ExamAlreadySubmittedException
@@ -67,6 +77,7 @@ import org.teEcclesia.identity.repository.UserRepository
 import org.teEcclesia.storage.service.ExamMediaCategory
 import org.teEcclesia.storage.service.ExamMediaStorageService
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Instant
 import java.util.UUID
 
@@ -93,6 +104,7 @@ class StudentExamService(
     private val examAutoGrader: ExamAutoGrader,
     private val examQuestionResponseMapper: ExamQuestionResponseMapper,
     private val examMediaStorageService: ExamMediaStorageService,
+    private val textNormalizer: TextNormalizer,
     private val transactionOperations: TransactionOperations
 ) {
 
@@ -110,43 +122,50 @@ class StudentExamService(
             return PageImpl(emptyList(), pageable, 0L)
         }
 
-        val examsPage = examRepository.findExamsForStudent(levelId, yearId, pageable)
+        val examsPage = examRepository.findExamsForStudent(
+            levelId = levelId,
+            yearId = yearId,
+            studentId = studentId,
+            onlineType = ExamType.ONLINE,
+            directType = ExamType.DIRECT_GRADE,
+            pageable = pageable
+        )
         val examIds = examsPage.content.map { it.id }
+        val onlineExamIds = examsPage.content
+            .filter { it.examType == ExamType.ONLINE }
+            .map { it.id }
 
-        val submittedExamIds = if (examIds.isEmpty()) {
-            emptySet()
-        } else {
-            examAttemptRepository.findSubmittedExamIdsByUser(
-                userId = studentId,
-                examIds = examIds,
-                submittedStatus = ExamAttemptStatus.SUBMITTED
-            )
-        }
-
-        val ruleCountMap = if (examIds.isEmpty()) {
+        val attemptsByExamId = if (examIds.isEmpty()) {
             emptyMap()
         } else {
-            examBlueprintRuleRepository.sumRuleQuestionCountsByExamIds(examIds)
+            examAttemptRepository.findActiveByUserIdAndExamIdIn(studentId, examIds)
+                .associateBy { it.exam.id }
+        }
+
+        val ruleCountMap = if (onlineExamIds.isEmpty()) {
+            emptyMap()
+        } else {
+            examBlueprintRuleRepository.sumRuleQuestionCountsByExamIds(onlineExamIds)
                 .associate { it.getExamId() to it.getCountValue().toInt() }
         }
 
-        val pinnedCountMap = if (examIds.isEmpty()) {
+        val pinnedCountMap = if (onlineExamIds.isEmpty()) {
             emptyMap()
         } else {
-            examPinnedQuestionRepository.countPinnedByExamIds(examIds)
+            examPinnedQuestionRepository.countPinnedByExamIds(onlineExamIds)
                 .associate { it.getExamId() to it.getCountValue().toInt() }
         }
 
-        val manuallyBlockedExamIds = if (examIds.isEmpty()) {
+        val manuallyBlockedExamIds = if (onlineExamIds.isEmpty()) {
             emptySet()
         } else {
-            examBlockedUserRepository.findBlockedExamIdsByExamIdInAndUserId(examIds, studentId)
+            examBlockedUserRepository.findBlockedExamIdsByExamIdInAndUserId(onlineExamIds, studentId)
         }
 
-        val attendanceEventsByExamId = if (examIds.isEmpty()) {
+        val attendanceEventsByExamId = if (onlineExamIds.isEmpty()) {
             emptyMap()
         } else {
-            examAttendanceEventRepository.findByExamIdIn(examIds)
+            examAttendanceEventRepository.findByExamIdIn(onlineExamIds)
                 .groupBy({ it.exam.id }, { it.eventId })
         }
 
@@ -159,8 +178,10 @@ class StudentExamService(
 
         val now = Instant.now()
         return examsPage.map { exam ->
-            val isSubmitted = submittedExamIds.contains(exam.id)
-            val blockEvaluation = if (isSubmitted) {
+            val attempt = attemptsByExamId[exam.id]
+            val isSubmitted = attempt?.attemptStatus == ExamAttemptStatus.SUBMITTED && attempt.absentMarkedAt == null
+
+            val blockEvaluation = if (exam.examType == ExamType.DIRECT_GRADE || isSubmitted) {
                 null
             } else {
                 examBlockEvaluator.evaluate(
@@ -171,12 +192,16 @@ class StudentExamService(
                 )
             }
 
-            val status = when {
-                isSubmitted -> StudentExamStatus.SUBMITTED
-                blockEvaluation?.blocked == true -> StudentExamStatus.BLOCKED
-                now.isBefore(exam.startAt) -> StudentExamStatus.UPCOMING
-                now.isAfter(exam.endAt) -> StudentExamStatus.MISSED
-                else -> StudentExamStatus.ACTIVE
+            val status = if (exam.examType == ExamType.DIRECT_GRADE) {
+                if (isSubmitted) StudentExamStatus.SUBMITTED else StudentExamStatus.MISSED
+            } else {
+                when {
+                    isSubmitted -> StudentExamStatus.SUBMITTED
+                    blockEvaluation?.blocked == true -> StudentExamStatus.BLOCKED
+                    now.isBefore(exam.startAt) -> StudentExamStatus.UPCOMING
+                    now.isAfter(exam.endAt) -> StudentExamStatus.MISSED
+                    else -> StudentExamStatus.ACTIVE
+                }
             }
 
             val blockInfo = if (status == StudentExamStatus.BLOCKED && blockEvaluation?.reason != null) {
@@ -191,7 +216,44 @@ class StudentExamService(
                 null
             }
 
-            val totalQuestions = (ruleCountMap[exam.id] ?: 0) + (pinnedCountMap[exam.id] ?: 0)
+            val resultsPublished = exam.resultsPublishedAt != null
+            val attemptTotalScore = attempt?.totalScore
+            val gradingComplete = attempt != null &&
+                attempt.attemptStatus == ExamAttemptStatus.SUBMITTED &&
+                attempt.absentMarkedAt == null &&
+                attemptTotalScore != null &&
+                (attempt.gradingStatus == SubmissionGradingStatus.AUTO_GRADED ||
+                    attempt.gradingStatus == SubmissionGradingStatus.FULLY_GRADED)
+
+            val resultStatus = resolveStudentResultStatus(exam, attempt, resultsPublished, gradingComplete)
+            val earnedScore = if (resultsPublished && gradingComplete) attemptTotalScore else null
+            val maxPossibleScore = if (resultsPublished && gradingComplete) attempt?.maxPossibleScore else null
+            val passingScore = if (resultsPublished && gradingComplete && maxPossibleScore != null) {
+                resolvePassingScore(exam, maxPossibleScore)
+            } else {
+                null
+            }
+            val passed = if (earnedScore != null && passingScore != null) {
+                earnedScore >= passingScore
+            } else {
+                null
+            }
+            val graderNotes = if (resultsPublished && (gradingComplete || attempt?.absentMarkedAt != null)) {
+                attempt?.graderNotes
+            } else {
+                null
+            }
+            val canViewDetailedReview = resultsPublished &&
+                exam.examType == ExamType.ONLINE &&
+                exam.resultVisibilityMode == ResultVisibilityMode.QUESTIONS_AND_FEEDBACK &&
+                gradingComplete
+
+            val totalQuestions = if (exam.examType == ExamType.DIRECT_GRADE) {
+                0
+            } else {
+                (ruleCountMap[exam.id] ?: 0) + (pinnedCountMap[exam.id] ?: 0)
+            }
+
             StudentExamSummaryResponse(
                 id = exam.id,
                 title = exam.title,
@@ -201,9 +263,121 @@ class StudentExamService(
                 endAt = exam.endAt,
                 status = status,
                 questionCount = totalQuestions,
-                blockInfo = blockInfo
+                blockInfo = blockInfo,
+                examType = exam.examType,
+                resultsPublished = resultsPublished,
+                resultStatus = resultStatus,
+                earnedScore = earnedScore,
+                maxPossibleScore = maxPossibleScore,
+                passingScore = passingScore,
+                passed = passed,
+                graderNotes = graderNotes,
+                canViewDetailedReview = canViewDetailedReview
             )
         }
+    }
+
+    @Transactional(readOnly = true)
+    fun getMyResult(studentId: UUID, examId: Long): StudentExamResultDetailResponse {
+        val exam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
+        val resultsPublishedAt = exam.resultsPublishedAt
+            ?: throw ExamValidationException("error.exam.results_not_published")
+
+        val attempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
+            ?: throw ExamAttemptNotFoundException()
+
+        if (attempt.absentMarkedAt != null) {
+            return StudentExamResultDetailResponse(
+                examId = exam.id,
+                examTitle = exam.title,
+                examType = exam.examType,
+                attemptId = attempt.id,
+                resultStatus = StudentResultStatus.ABSENT,
+                resultVisibilityMode = exam.resultVisibilityMode,
+                showCorrectAnswers = false,
+                gradingStatus = attempt.gradingStatus,
+                earnedScore = null,
+                maxPossibleScore = null,
+                percentage = null,
+                passingScore = null,
+                passed = null,
+                graderNotes = attempt.graderNotes,
+                submittedAt = attempt.submittedAt,
+                gradedAt = attempt.gradedAt,
+                resultsPublishedAt = resultsPublishedAt,
+                questions = emptyList()
+            )
+        }
+
+        if (attempt.attemptStatus != ExamAttemptStatus.SUBMITTED) {
+            throw ExamAttemptNotFoundException()
+        }
+
+        val earned = attempt.totalScore
+        val gradingComplete = earned != null &&
+            (attempt.gradingStatus == SubmissionGradingStatus.AUTO_GRADED ||
+                attempt.gradingStatus == SubmissionGradingStatus.FULLY_GRADED)
+
+        if (!gradingComplete || earned == null) {
+            return StudentExamResultDetailResponse(
+                examId = exam.id,
+                examTitle = exam.title,
+                examType = exam.examType,
+                attemptId = attempt.id,
+                resultStatus = StudentResultStatus.PENDING_GRADING,
+                resultVisibilityMode = exam.resultVisibilityMode,
+                showCorrectAnswers = false,
+                gradingStatus = attempt.gradingStatus,
+                earnedScore = null,
+                maxPossibleScore = null,
+                percentage = null,
+                passingScore = null,
+                passed = null,
+                graderNotes = null,
+                submittedAt = attempt.submittedAt,
+                gradedAt = null,
+                resultsPublishedAt = resultsPublishedAt,
+                questions = emptyList()
+            )
+        }
+
+        val maxScore = attempt.maxPossibleScore
+        val percentage = if (maxScore > BigDecimal.ZERO) {
+            earned.multiply(BigDecimal("100")).divide(maxScore, 2, RoundingMode.HALF_UP)
+        } else {
+            BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
+        }
+        val passingScore = resolvePassingScore(exam, maxScore)
+        val passed = earned >= passingScore
+        val questions = if (
+            exam.examType == ExamType.ONLINE &&
+            exam.resultVisibilityMode == ResultVisibilityMode.QUESTIONS_AND_FEEDBACK
+        ) {
+            buildStudentQuestionReviews(attempt, exam.showCorrectAnswers)
+        } else {
+            emptyList()
+        }
+
+        return StudentExamResultDetailResponse(
+            examId = exam.id,
+            examTitle = exam.title,
+            examType = exam.examType,
+            attemptId = attempt.id,
+            resultStatus = StudentResultStatus.PUBLISHED,
+            resultVisibilityMode = exam.resultVisibilityMode,
+            showCorrectAnswers = exam.showCorrectAnswers,
+            gradingStatus = attempt.gradingStatus,
+            earnedScore = earned,
+            maxPossibleScore = maxScore,
+            percentage = percentage,
+            passingScore = passingScore,
+            passed = passed,
+            graderNotes = attempt.graderNotes,
+            submittedAt = attempt.submittedAt,
+            gradedAt = attempt.gradedAt,
+            resultsPublishedAt = resultsPublishedAt,
+            questions = questions
+        )
     }
 
     fun getExamDetailsForSolving(
@@ -619,6 +793,9 @@ class StudentExamService(
         now: Instant
     ): Pair<Exam, User> {
         val exam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
+        if (exam.examType == ExamType.DIRECT_GRADE) {
+            throw ExamValidationException("error.exam.direct_grade_not_solvable")
+        }
         val user = userRepository.findById(studentId).orElseThrow {
             ResourceNotFoundException("error.user.not_found")
         }
@@ -668,6 +845,166 @@ class StudentExamService(
                     throw ExamBlockedException()
                 }
             }
+        }
+    }
+
+    private fun resolveStudentResultStatus(
+        exam: Exam,
+        attempt: ExamAttempt?,
+        resultsPublished: Boolean,
+        gradingComplete: Boolean
+    ): StudentResultStatus {
+        if (!resultsPublished) {
+            return StudentResultStatus.HIDDEN
+        }
+        if (attempt == null) {
+            return if (exam.examType == ExamType.DIRECT_GRADE) {
+                StudentResultStatus.ABSENT
+            } else {
+                StudentResultStatus.HIDDEN
+            }
+        }
+        if (attempt.absentMarkedAt != null) {
+            return StudentResultStatus.ABSENT
+        }
+        if (attempt.attemptStatus != ExamAttemptStatus.SUBMITTED) {
+            return StudentResultStatus.HIDDEN
+        }
+        return if (gradingComplete) {
+            StudentResultStatus.PUBLISHED
+        } else {
+            StudentResultStatus.PENDING_GRADING
+        }
+    }
+
+    private fun resolvePassingScore(exam: Exam, maxScore: BigDecimal): BigDecimal {
+        return exam.passingScore ?: maxScore.multiply(BigDecimal("0.50")).setScale(2, RoundingMode.HALF_UP)
+    }
+
+    private fun buildStudentQuestionReviews(
+        attempt: ExamAttempt,
+        showCorrectAnswers: Boolean
+    ): List<StudentResultQuestionReviewResponse> {
+        val answers = examAnswerRepository.findByAttemptIdOrderByAttemptQuestionQuestionOrderAsc(attempt.id)
+        if (answers.isEmpty()) return emptyList()
+
+        val questionIds = answers.map { it.question.id }.distinct()
+        val answerIds = answers.map { it.id }
+
+        val optionsByQuestionId = questionBankOptionRepository
+            .findByQuestionIdInOrderByQuestionIdAscDisplayOrderAsc(questionIds)
+            .groupBy { it.question.id }
+
+        val acceptedByQuestionId = if (showCorrectAnswers) {
+            questionBankAcceptedAnswerRepository
+                .findByQuestionIdInOrderByQuestionIdAscBlankIndexAscIdAsc(questionIds)
+                .groupBy { it.question.id }
+        } else {
+            emptyMap()
+        }
+
+        val selectionsByAnswerId = examAnswerSelectionRepository
+            .findByAnswerIdInOrderByIdAsc(answerIds)
+            .groupBy { it.answer.id }
+
+        return answers.map { answer ->
+            val q = answer.question
+            val qOptions = optionsByQuestionId[q.id].orEmpty()
+            val qAccepted = acceptedByQuestionId[q.id].orEmpty()
+            val aSelections = selectionsByAnswerId[answer.id].orEmpty()
+
+            StudentResultQuestionReviewResponse(
+                questionId = q.id,
+                questionOrder = answer.attemptQuestion.questionOrder,
+                questionType = q.questionType,
+                difficulty = q.difficulty,
+                questionText = q.questionText,
+                questionImageUrl = examMediaStorageService.toPublicUrl(q.imageUrl),
+                maxPoints = answer.attemptQuestion.scaledPoints,
+                gradingStatus = answer.gradingStatus,
+                isCorrect = answer.isCorrect,
+                earnedPoints = answer.earnedPoints,
+                graderFeedback = answer.graderFeedback,
+                studentAnswerText = answer.answerText,
+                studentSelectedBoolean = answer.selectedBoolean,
+                correctBoolean = if (showCorrectAnswers) q.correctBoolean else null,
+                acceptedAnswers = if (showCorrectAnswers && q.questionType == QuestionType.SHORT_ANSWER) {
+                    qAccepted.map { it.acceptedText }
+                } else {
+                    emptyList()
+                },
+                options = buildStudentOptionReviews(q.questionType, qOptions, aSelections, showCorrectAnswers),
+                blankReviews = buildStudentBlankReviews(
+                    q.questionType,
+                    q.questionText,
+                    qAccepted,
+                    aSelections,
+                    showCorrectAnswers
+                ),
+                fileUrl = examMediaStorageService.toPublicUrl(answer.fileUrl),
+                fileName = answer.fileName,
+                fileMimeType = answer.fileMimeType,
+                fileSizeBytes = answer.fileSizeBytes,
+                audioDurationSeconds = answer.audioDurationSeconds
+            )
+        }
+    }
+
+    private fun buildStudentOptionReviews(
+        questionType: QuestionType,
+        options: List<QuestionBankOption>,
+        selections: List<ExamAnswerSelection>,
+        showCorrectAnswers: Boolean
+    ): List<StudentResultOptionReviewResponse> {
+        if (options.isEmpty()) return emptyList()
+        val selectionByOptionId = selections.mapNotNull { sel ->
+            sel.option?.id?.let { it to sel }
+        }.toMap()
+
+        return options.map { opt ->
+            val selection = selectionByOptionId[opt.id]
+            StudentResultOptionReviewResponse(
+                id = opt.id,
+                optionText = opt.optionText,
+                matchText = if (showCorrectAnswers) opt.matchText else null,
+                correctOrder = if (showCorrectAnswers) opt.correctOrder else null,
+                isCorrectOption = if (showCorrectAnswers) opt.isCorrect else null,
+                wasSelectedByStudent = selection != null &&
+                    (questionType == QuestionType.MULTIPLE_CHOICE_SINGLE ||
+                        questionType == QuestionType.MULTIPLE_CHOICE_MULTI),
+                studentMatchedText = selection?.matchedOption?.matchText,
+                studentOrder = selection?.selectedOrder,
+                isItemCorrect = selection?.isItemCorrect
+            )
+        }
+    }
+
+    private fun buildStudentBlankReviews(
+        questionType: QuestionType,
+        questionText: String,
+        acceptedAnswers: List<QuestionBankAcceptedAnswer>,
+        selections: List<ExamAnswerSelection>,
+        showCorrectAnswers: Boolean
+    ): List<StudentResultBlankReviewResponse> {
+        if (questionType != QuestionType.FILL_IN_THE_BLANK) return emptyList()
+        val blankIndices = textNormalizer.extractBlankIndices(questionText)
+        val selectionByBlank = selections.mapNotNull { sel ->
+            sel.blankIndex?.let { it to sel }
+        }.toMap()
+        val acceptedByBlank = acceptedAnswers.groupBy { it.blankIndex }
+
+        return blankIndices.map { blankIdx ->
+            val sel = selectionByBlank[blankIdx]
+            StudentResultBlankReviewResponse(
+                blankIndex = blankIdx,
+                studentText = sel?.blankText.orEmpty(),
+                acceptedAnswers = if (showCorrectAnswers) {
+                    acceptedByBlank[blankIdx].orEmpty().map { it.acceptedText }
+                } else {
+                    emptyList()
+                },
+                isItemCorrect = sel?.isItemCorrect
+            )
         }
     }
 }

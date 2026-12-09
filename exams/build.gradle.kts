@@ -22,6 +22,9 @@ dependencies {
 
 	implementation(projects.identity)
 	implementation(projects.storage)
+	implementation(projects.events)
+	implementation(projects.i18n)
+	implementation("org.apache.poi:poi-ooxml:5.4.1")
 
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
 	testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")

@@ -2,6 +2,8 @@ package org.teEcclesia.exams.entity
 
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
+import jakarta.persistence.EnumType
+import jakarta.persistence.Enumerated
 import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
@@ -14,6 +16,8 @@ import jakarta.persistence.ManyToOne
 import jakarta.persistence.Table
 import org.hibernate.annotations.BatchSize
 import org.hibernate.envers.Audited
+import org.teEcclesia.exams.entity.enums.ExamType
+import org.teEcclesia.exams.entity.enums.ResultVisibilityMode
 import org.teEcclesia.identity.entity.User
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolYear
@@ -78,7 +82,28 @@ data class Exam(
     val createdBy: User,
 
     @Column(name = "min_attendance_percentage", nullable = true)
-    val minAttendancePercentage: Int? = null
+    val minAttendancePercentage: Int? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "exam_type", nullable = false, length = 32, columnDefinition = "varchar(32) default 'ONLINE'")
+    val examType: ExamType = ExamType.ONLINE,
+
+    @Column(name = "passing_score", precision = 8, scale = 2, nullable = true)
+    val passingScore: BigDecimal? = null,
+
+    @Column(name = "results_published_at", nullable = true)
+    val resultsPublishedAt: Instant? = null,
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "results_published_by_id", nullable = true)
+    val resultsPublishedBy: User? = null,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "result_visibility_mode", nullable = false, length = 32, columnDefinition = "varchar(32) default 'SCORE_ONLY'")
+    val resultVisibilityMode: ResultVisibilityMode = ResultVisibilityMode.SCORE_ONLY,
+
+    @Column(name = "show_correct_answers", nullable = false, columnDefinition = "boolean default false")
+    val showCorrectAnswers: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

@@ -119,6 +119,7 @@ class StudentExamServiceTest {
             examAutoGrader = autoGrader,
             examQuestionResponseMapper = questionResponseMapper,
             examMediaStorageService = examMediaStorageService,
+            textNormalizer = textNormalizer,
             transactionOperations = TransactionOperations.withoutTransaction()
         )
     }

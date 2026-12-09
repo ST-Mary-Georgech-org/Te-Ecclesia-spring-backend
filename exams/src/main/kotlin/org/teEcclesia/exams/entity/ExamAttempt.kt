@@ -13,6 +13,7 @@ import jakarta.persistence.Table
 import org.hibernate.annotations.BatchSize
 import org.hibernate.envers.Audited
 import org.teEcclesia.exams.entity.enums.AppFlavor
+import org.teEcclesia.exams.entity.enums.AttemptEntrySource
 import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
 import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
@@ -95,7 +96,17 @@ data class ExamAttempt(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "submission_reason", nullable = false, length = 32)
-    val submissionReason: ExamSubmissionReason = ExamSubmissionReason.NORMAL
+    val submissionReason: ExamSubmissionReason = ExamSubmissionReason.NORMAL,
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "entry_source", nullable = false, length = 32, columnDefinition = "varchar(32) default 'ONLINE_SUBMISSION'")
+    val entrySource: AttemptEntrySource = AttemptEntrySource.ONLINE_SUBMISSION,
+
+    @Column(name = "grader_notes", columnDefinition = "TEXT", nullable = true)
+    val graderNotes: String? = null,
+
+    @Column(name = "absent_marked_at", nullable = true)
+    val absentMarkedAt: Instant? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

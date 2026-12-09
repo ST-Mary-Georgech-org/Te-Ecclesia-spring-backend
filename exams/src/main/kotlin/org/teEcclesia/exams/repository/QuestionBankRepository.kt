@@ -14,6 +14,9 @@ import org.teEcclesia.exams.repository.projection.QuestionPoolCandidateProjectio
 
 interface QuestionBankRepository : JpaRepository<QuestionBank, Long> {
 
+    @Query("SELECT q.level.id FROM QuestionBank q WHERE q.id = :id")
+    fun findLevelIdById(@Param("id") id: Long): Long?
+
     @Query("SELECT q FROM QuestionBank q LEFT JOIN FETCH q.topic LEFT JOIN FETCH q.lesson WHERE q.id = :id")
     fun findWithTopicById(@Param("id") id: Long): QuestionBank?
 

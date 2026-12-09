@@ -4,6 +4,7 @@ import jakarta.validation.Valid
 import jakarta.validation.constraints.DecimalMin
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.NotEmpty
+import org.teEcclesia.exams.entity.enums.ExamType
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -35,5 +36,7 @@ data class CreateExamRequest(
 
     val blockedUserIds: List<UUID>,
     val minAttendancePercentage: Int?,
-    val attendanceEventIds: List<Long>
+    val attendanceEventIds: List<Long>,
+    val examType: ExamType? = null,
+    val passingScore: BigDecimal? = null
 )
