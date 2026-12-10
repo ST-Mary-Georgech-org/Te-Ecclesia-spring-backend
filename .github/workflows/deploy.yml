@@ -94,5 +94,5 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_REPO_ID: ${{ secrets.HF_REPO_ID }}
         run: |
-          curl -X POST https://huggingface.co/api/spaces/$HF_REPO_ID/restart \
+          curl -f -X POST "https://huggingface.co/api/spaces/$HF_REPO_ID/restart?factory=true" \
             -H "Authorization: Bearer $HF_TOKEN"
