@@ -103,7 +103,10 @@ data class Exam(
     val resultVisibilityMode: ResultVisibilityMode = ResultVisibilityMode.SCORE_ONLY,
 
     @Column(name = "show_correct_answers", nullable = false, columnDefinition = "boolean default false")
-    val showCorrectAnswers: Boolean = false
+    val showCorrectAnswers: Boolean = false,
+
+    @Column(name = "show_question_points", nullable = false, columnDefinition = "boolean default false")
+    val showQuestionPoints: Boolean = false
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

@@ -194,6 +194,7 @@ class AdminExamService(
                 passingScore = exam.getPassingScore(),
                 examType = exam.getExamType(),
                 shuffleQuestions = exam.getShuffleQuestions(),
+                showQuestionPoints = exam.getShowQuestionPoints(),
                 targetYearIds = targetYearsMap[exam.getId()].orEmpty(),
                 startAt = exam.getStartAt(),
                 endAt = exam.getEndAt(),
@@ -260,6 +261,7 @@ class AdminExamService(
                 passingScore = request.passingScore,
                 examType = examType,
                 shuffleQuestions = if (examType == ExamType.DIRECT_GRADE) false else request.shuffleQuestions,
+                showQuestionPoints = if (examType == ExamType.DIRECT_GRADE) false else request.showQuestionPoints,
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
                 endAt = request.endAt,
@@ -323,6 +325,7 @@ class AdminExamService(
                 totalScore = request.totalScore,
                 passingScore = request.passingScore,
                 shuffleQuestions = if (managedExam.examType == ExamType.DIRECT_GRADE) false else request.shuffleQuestions,
+                showQuestionPoints = if (managedExam.examType == ExamType.DIRECT_GRADE) false else request.showQuestionPoints,
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
                 endAt = request.endAt
@@ -379,13 +382,18 @@ class AdminExamService(
         } else {
             questionBankRepository.findWithTopicByIdIn(chosenIds).associateBy { it.id }
         }
-        val questionDtos = examQuestionResponseMapper.mapFromSampled(sampled, questionsById)
+        val questionDtos = examQuestionResponseMapper.mapFromSampled(
+            sampledQuestions = sampled,
+            questionsById = questionsById,
+            showQuestionPoints = exam.showQuestionPoints
+        )
         return TakeExamResponse(
             id = exam.id,
             attemptId = UUID.randomUUID(),
             title = exam.title,
             description = exam.description,
             totalScore = exam.totalScore,
+            showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
             questions = questionDtos
@@ -636,6 +644,7 @@ class AdminExamService(
             passingScore = exam.passingScore,
             examType = exam.examType,
             shuffleQuestions = exam.shuffleQuestions,
+            showQuestionPoints = exam.showQuestionPoints,
             targetYearIds = targetYears.map { it.id },
             startAt = exam.startAt,
             endAt = exam.endAt,

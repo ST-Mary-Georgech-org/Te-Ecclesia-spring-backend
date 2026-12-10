@@ -10,6 +10,7 @@ data class TakeExamResponse(
     val title: String,
     val description: String?,
     val totalScore: BigDecimal,
+    val showQuestionPoints: Boolean,
     val startAt: Instant,
     val endAt: Instant,
     val questions: List<TakeExamQuestionResponse>

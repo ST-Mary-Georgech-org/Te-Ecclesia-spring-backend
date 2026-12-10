@@ -16,6 +16,7 @@ data class AdminExamSummaryResponse(
     val passingScore: BigDecimal?,
     val examType: ExamType,
     val shuffleQuestions: Boolean,
+    val showQuestionPoints: Boolean,
     val targetYearIds: List<Long>,
     val startAt: Instant,
     val endAt: Instant,
