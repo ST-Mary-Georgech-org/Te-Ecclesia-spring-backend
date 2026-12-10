@@ -8,7 +8,7 @@ data class TakeExamQuestionResponse(
     val questionType: QuestionType,
     val questionText: String,
     val questionOrder: Int,
-    val scaledPoints: BigDecimal,
+    val scaledPoints: BigDecimal?,
     val hint: String?,
     val imageUrl: String?,
     val options: List<TakeExamOptionResponse>,

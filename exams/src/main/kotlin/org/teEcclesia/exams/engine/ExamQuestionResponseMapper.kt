@@ -23,7 +23,8 @@ class ExamQuestionResponseMapper(
 
     fun mapFromSampled(
         sampledQuestions: List<SampledAttemptQuestion>,
-        questionsById: Map<Long, QuestionBank>
+        questionsById: Map<Long, QuestionBank>,
+        showQuestionPoints: Boolean
     ): List<TakeExamQuestionResponse> {
         if (sampledQuestions.isEmpty()) return emptyList()
         val optionsByQuestionId = loadOptionsByQuestionId(sampledQuestions.map { it.questionId })
@@ -32,21 +33,24 @@ class ExamQuestionResponseMapper(
             buildQuestionResponse(
                 question = question,
                 questionOrder = item.questionOrder,
-                scaledPoints = item.scaledPoints,
+                scaledPoints = if (showQuestionPoints) item.scaledPoints else null,
                 optionsSeed = item.optionsSeed,
                 qOptions = optionsByQuestionId[item.questionId].orEmpty()
             )
         }
     }
 
-    fun mapFromAttemptQuestions(attemptQuestions: List<ExamAttemptQuestion>): List<TakeExamQuestionResponse> {
+    fun mapFromAttemptQuestions(
+        attemptQuestions: List<ExamAttemptQuestion>,
+        showQuestionPoints: Boolean
+    ): List<TakeExamQuestionResponse> {
         if (attemptQuestions.isEmpty()) return emptyList()
         val optionsByQuestionId = loadOptionsByQuestionId(attemptQuestions.map { it.question.id })
         return attemptQuestions.map { aq ->
             buildQuestionResponse(
                 question = aq.question,
                 questionOrder = aq.questionOrder,
-                scaledPoints = aq.scaledPoints,
+                scaledPoints = if (showQuestionPoints) aq.scaledPoints else null,
                 optionsSeed = aq.optionsSeed,
                 qOptions = optionsByQuestionId[aq.question.id].orEmpty()
             )
@@ -63,7 +67,7 @@ class ExamQuestionResponseMapper(
     private fun buildQuestionResponse(
         question: QuestionBank,
         questionOrder: Int,
-        scaledPoints: BigDecimal,
+        scaledPoints: BigDecimal?,
         optionsSeed: Long,
         qOptions: List<QuestionBankOption>
     ): TakeExamQuestionResponse {

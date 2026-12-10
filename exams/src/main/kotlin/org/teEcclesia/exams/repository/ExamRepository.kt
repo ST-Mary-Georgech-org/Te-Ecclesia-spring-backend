@@ -58,6 +58,7 @@ interface ExamRepository : JpaRepository<Exam, Long> {
                    t.id AS defaultTopicId,
                    t.name AS defaultTopicName,
                    e.shuffleQuestions AS shuffleQuestions,
+                   e.showQuestionPoints AS showQuestionPoints,
                    e.startAt AS startAt,
                    e.endAt AS endAt,
                    e.resultsPublishedAt AS resultsPublishedAt

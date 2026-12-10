@@ -168,6 +168,7 @@ class AdminExamServiceTest {
         every { projection.getExamType() } returns ExamType.ONLINE
         every { projection.getResultsPublishedAt() } returns null
         every { projection.getShuffleQuestions() } returns true
+        every { projection.getShowQuestionPoints() } returns false
         every { projection.getStartAt() } returns now.minusSeconds(60)
         every { projection.getEndAt() } returns now.plusSeconds(3600)
 

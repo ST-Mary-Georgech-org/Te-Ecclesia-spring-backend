@@ -14,6 +14,7 @@ interface AdminExamSummaryProjection {
     fun getDefaultTopicId(): Long?
     fun getDefaultTopicName(): String?
     fun getShuffleQuestions(): Boolean
+    fun getShowQuestionPoints(): Boolean
     fun getStartAt(): Instant
     fun getEndAt(): Instant
     fun getResultsPublishedAt(): Instant?

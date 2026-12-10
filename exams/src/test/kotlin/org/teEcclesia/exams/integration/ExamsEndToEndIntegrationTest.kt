@@ -332,21 +332,24 @@ class ExamsEndToEndIntegrationTest {
                 pinnedQuestions = listOf(CreatePinnedQuestionRequest(audio.id, 4)),
                 blockedUserIds = emptyList(),
                 minAttendancePercentage = null,
-                attendanceEventIds = emptyList()
+                attendanceEventIds = emptyList(),
+                showQuestionPoints = true
             )
         )
+        assertThat(createdExam.showQuestionPoints).isTrue()
 
         val kidsDetails = studentExamService.getExamDetailsForSolving(kidsStudent.id, createdExam.id, "KIDS")
+        assertThat(kidsDetails.showQuestionPoints).isTrue()
         assertThat(kidsDetails.questions).hasSize(3)
         assertThat(kidsDetails.questions.none { it.questionType == QuestionType.AUDIO_RECORDING }).isTrue()
-        val kidsScaleSum = kidsDetails.questions.fold(BigDecimal.ZERO) { acc, q -> acc.add(q.scaledPoints) }
+        val kidsScaleSum = kidsDetails.questions.fold(BigDecimal.ZERO) { acc, q -> acc.add(requireNotNull(q.scaledPoints)) }
         assertThat(kidsScaleSum).isEquivalentAccordingToCompareTo(BigDecimal("40.00"))
 
         val adultDetailsFirst = studentExamService.getExamDetailsForSolving(adultStudent.id, createdExam.id, "ADULTS")
         val adultDetailsReload = studentExamService.getExamDetailsForSolving(adultStudent.id, createdExam.id, "ADULTS")
         assertThat(adultDetailsFirst.attemptId).isEqualTo(adultDetailsReload.attemptId)
         assertThat(adultDetailsFirst.questions).hasSize(4)
-        adultDetailsFirst.questions.forEach { assertThat(it.scaledPoints).isEquivalentAccordingToCompareTo(BigDecimal("10.00")) }
+        adultDetailsFirst.questions.forEach { assertThat(requireNotNull(it.scaledPoints)).isEquivalentAccordingToCompareTo(BigDecimal("10.00")) }
 
         val mcqOptionId = mcq.options.first { it.isCorrect }.id
         val matchingDetails = adultDetailsFirst.questions.first { it.id == matching.id }
@@ -469,6 +472,7 @@ class ExamsEndToEndIntegrationTest {
             )
         )
         assertThat(updatedExam.title).isEqualTo("امتحان طقس شامل - محدث")
+        assertThat(updatedExam.showQuestionPoints).isFalse()
 
         val regradedDetail = adminExamService.gradeSubmission(
             admin.id,
@@ -509,6 +513,8 @@ class ExamsEndToEndIntegrationTest {
 
         val retakeDetails = studentExamService.getExamDetailsForSolving(adultStudent.id, createdExam.id, "ADULTS")
         assertThat(retakeDetails.attemptId).isNotEqualTo(submissionRes.attemptId)
+        assertThat(retakeDetails.showQuestionPoints).isFalse()
+        assertThat(retakeDetails.questions.all { it.scaledPoints == null }).isTrue()
 
         assertThrows<ExamValidationException> {
             adminExamService.unarchiveSubmission(admin.id, createdExam.id, submissionRes.attemptId)

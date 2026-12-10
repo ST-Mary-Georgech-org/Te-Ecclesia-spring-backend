@@ -475,13 +475,17 @@ class StudentExamService(
             createdAttempt to savedQuestions
         }
 
-        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(attemptQuestions)
+        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(
+            attemptQuestions = attemptQuestions,
+            showQuestionPoints = exam.showQuestionPoints
+        )
         return TakeExamResponse(
             id = exam.id,
             attemptId = attempt.id,
             title = exam.title,
             description = exam.description,
             totalScore = exam.totalScore,
+            showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
             questions = questionDtos
@@ -500,13 +504,17 @@ class StudentExamService(
             throw ExamAlreadySubmittedException()
         }
         val lockedQuestions = examAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(existingAttempt.id)
-        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(lockedQuestions)
+        val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(
+            attemptQuestions = lockedQuestions,
+            showQuestionPoints = exam.showQuestionPoints
+        )
         return TakeExamResponse(
             id = exam.id,
             attemptId = existingAttempt.id,
             title = exam.title,
             description = exam.description,
             totalScore = exam.totalScore,
+            showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
             questions = questionDtos
