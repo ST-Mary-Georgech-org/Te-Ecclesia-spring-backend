@@ -49,6 +49,32 @@ interface ChurchServiceRepository : JpaRepository<ChurchService, Long> {
     )
     fun isServantResponsibleForService(@Param("serviceId") serviceId: Long, @Param("servantId") servantId: UUID): Boolean
 
+    @Query(
+        value = """
+            SELECT rs.service_id
+            FROM identity.church_service_responsible_servants rs
+            JOIN identity.users u ON u.id = rs.servant_id AND u.deleted = false
+            WHERE rs.servant_id = :servantId AND rs.service_id IN :serviceIds
+        """,
+        nativeQuery = true
+    )
+    fun findManagedServiceIds(
+        @Param("servantId") servantId: UUID,
+        @Param("serviceIds") serviceIds: Collection<Long>
+    ): Set<Long>
+
+    @Query(
+        value = """
+            SELECT rs.service_id
+            FROM identity.church_service_responsible_servants rs
+            JOIN identity.church_services cs ON cs.id = rs.service_id AND cs.deleted = false
+            JOIN identity.users u ON u.id = rs.servant_id AND u.deleted = false
+            WHERE rs.servant_id = :servantId
+        """,
+        nativeQuery = true
+    )
+    fun findAllManagedServiceIdsByServantId(@Param("servantId") servantId: UUID): Set<Long>
+
     fun findAllByOrderByCreatedAtDesc(pageable: Pageable): Page<ChurchService>
     fun findAllByOrderByCreatedAtDesc(): List<ChurchService>
 }

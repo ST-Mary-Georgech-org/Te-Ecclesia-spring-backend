@@ -125,7 +125,10 @@ class DirectGradeServiceIntegrationTest {
                 minAttendancePercentage = null,
                 attendanceEventIds = emptyList(),
                 examType = ExamType.DIRECT_GRADE,
-                passingScore = BigDecimal("12.00")
+                passingScore = BigDecimal("12.00"),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
 
@@ -156,7 +159,10 @@ class DirectGradeServiceIntegrationTest {
                     minAttendancePercentage = null,
                     attendanceEventIds = emptyList(),
                     examType = ExamType.ONLINE,
-                    passingScore = BigDecimal("12.00")
+                    passingScore = BigDecimal("12.00"),
+                    durationMinutes = null,
+                    resourceUrl = null,
+                    resourceLabel = null
                 )
             )
         }

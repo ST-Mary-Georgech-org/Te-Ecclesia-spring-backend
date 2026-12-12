@@ -13,6 +13,7 @@ import org.teEcclesia.exams.api.dto.response.ExamInsightsResponse
 import org.teEcclesia.exams.entity.enums.GradebookSortOption
 import org.teEcclesia.exams.entity.enums.GradebookStudentStatus
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
+import org.teEcclesia.exams.exception.ExamNotFoundException
 import org.teEcclesia.exams.repository.ExamAttemptRepository
 import org.teEcclesia.exams.repository.ExamRepository
 import org.teEcclesia.exams.repository.projection.AdminExamSummaryProjection
@@ -35,6 +36,8 @@ class ExamExcelExportService(
 
     @Transactional(readOnly = true)
     fun exportExamExcel(examId: Long): ByteArray {
+        val exam = examRepository.findById(examId).orElseThrow { ExamNotFoundException() }
+        val hasResourceUrl = exam.resourceUrl != null
         val insights = examInsightsService.getExamInsights(examId)
         val workbook = SXSSFWorkbook(100)
         try {
@@ -52,7 +55,7 @@ class ExamExcelExportService(
             gradebookSheet.isRightToLeft = true
             gradebookSheet.createFreezePane(0, 1)
 
-            val headers = listOf(
+            val baseHeaders = listOf(
                 "#",
                 "الكود (Code)",
                 "الاسم (Student Name)",
@@ -67,6 +70,11 @@ class ExamExcelExportService(
                 "المصحح (Grader)",
                 "ملاحظات (Notes)"
             )
+            val headers = if (hasResourceUrl) {
+                baseHeaders + listOf("فتح الرابط (Link Opened)", "نسخ الرابط (Link Copied)")
+            } else {
+                baseHeaders
+            }
             val headerRow = gradebookSheet.createRow(0)
             headers.forEachIndexed { col, title ->
                 val cell = headerRow.createCell(col)
@@ -129,6 +137,14 @@ class ExamExcelExportService(
                     row.createCell(10).setCellValue(timestamp?.let { DATE_TIME_FORMATTER.format(it) }.orEmpty())
                     row.createCell(11).setCellValue(student.gradedByName.orEmpty())
                     row.createCell(12).setCellValue(student.graderNotes.orEmpty())
+                    if (hasResourceUrl) {
+                        row.createCell(13).setCellValue(
+                            student.resourceLinkOpenedAt?.let { "✓ (${DATE_TIME_FORMATTER.format(it)})" }.orEmpty()
+                        )
+                        row.createCell(14).setCellValue(
+                            student.resourceLinkCopiedAt?.let { "✓ (${DATE_TIME_FORMATTER.format(it)})" }.orEmpty()
+                        )
+                    }
                     rowIndex++
                 }
                 pageNumber++
@@ -137,7 +153,7 @@ class ExamExcelExportService(
             if (rowIndex > 1) {
                 gradebookSheet.setAutoFilter(CellRangeAddress(0, rowIndex - 1, 0, headers.size - 1))
             }
-            setGradebookColumnWidths(gradebookSheet)
+            setGradebookColumnWidths(gradebookSheet, hasResourceUrl)
 
             val output = ByteArrayOutputStream()
             workbook.write(output)
@@ -385,8 +401,9 @@ class ExamExcelExportService(
         }
     }
 
-    private fun setGradebookColumnWidths(sheet: SXSSFSheet) {
-        val widths = listOf(8, 16, 28, 18, 18, 22, 14, 14, 12, 16, 20, 22, 32)
+    private fun setGradebookColumnWidths(sheet: SXSSFSheet, hasResourceUrl: Boolean) {
+        val baseWidths = listOf(8, 16, 28, 18, 18, 22, 14, 14, 12, 16, 20, 22, 32)
+        val widths = if (hasResourceUrl) baseWidths + listOf(24, 24) else baseWidths
         widths.forEachIndexed { idx, width ->
             sheet.setColumnWidth(idx, width * 256)
         }

@@ -21,5 +21,8 @@ data class GradebookStudentResponse(
     val graderNotes: String?,
     val submittedAt: Instant?,
     val gradedAt: Instant?,
-    val gradedByName: String?
+    val gradedByName: String?,
+    val examResourceUrl: String?,
+    val resourceLinkOpenedAt: Instant?,
+    val resourceLinkCopiedAt: Instant?
 )

@@ -1,5 +1,6 @@
 package org.teEcclesia.identity.security
 
+import jakarta.servlet.DispatcherType
 import org.teEcclesia.identity.security.handler.CustomAccessDeniedHandler
 import org.teEcclesia.identity.security.handler.CustomAuthenticationEntryPoint
 import org.springframework.context.annotation.Bean
@@ -31,6 +32,7 @@ class SecurityConfig(
                 headers.frameOptions { it.disable() }
             }
             .authorizeHttpRequests {
+                it.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                 it.requestMatchers(
                     "/api/v1/identity/auth/logout",
                     "/api/v1/identity/auth/complete-profile",

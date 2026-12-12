@@ -24,4 +24,6 @@ interface GradebookRowProjection {
     fun getGradedByName(): String?
     fun getGraderNotes(): String?
     fun getAbsentMarkedAt(): Instant?
+    fun getResourceLinkOpenedAt(): Instant?
+    fun getResourceLinkCopiedAt(): Instant?
 }

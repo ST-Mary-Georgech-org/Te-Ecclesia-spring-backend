@@ -14,6 +14,7 @@ import org.teEcclesia.identity.entity.enums.UserStatus
 import org.teEcclesia.identity.entity.enums.UserRole
 
 import org.springframework.data.jpa.repository.EntityGraph
+import org.teEcclesia.identity.attendance.repository.projection.AttendanceExportUserProjection
 import org.teEcclesia.identity.attendance.repository.projection.AttendeeCandidateProjection
 import org.teEcclesia.identity.repository.projection.ParentChildProjection
 import org.teEcclesia.identity.repository.projection.PriestSummaryProjection
@@ -783,4 +784,63 @@ interface UserRepository : JpaRepository<User, UUID> {
         @Param("userId") userId: UUID,
         @Param("now") now: Instant = Instant.now()
     ): Int
+
+    @Query(
+        value = """
+            SELECT
+                u.id AS userId,
+                u.code AS code,
+                u.firstName AS firstName,
+                u.secondName AS secondName,
+                u.thirdName AS thirdName,
+                u.lastName AS lastName,
+                u.role AS role,
+                ms.nameAr AS makhdoomStageAr,
+                ms.nameEn AS makhdoomStageEn,
+                my.nameAr AS makhdoomYearAr,
+                my.nameEn AS makhdoomYearEn,
+                ks.nameAr AS khademStageAr,
+                ks.nameEn AS khademStageEn,
+                ky.nameAr AS khademYearAr,
+                ky.nameEn AS khademYearEn
+            FROM User u
+            LEFT JOIN u.makhdoomProfile mp
+            LEFT JOIN mp.educationalStage ms
+            LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.khademProfile kp
+            LEFT JOIN kp.educationalStage ks
+            LEFT JOIN kp.educationalYear ky
+            WHERE u.deleted = false
+              AND u.status = :activeStatus
+              AND (:filterRoles = false OR u.role IN :roles)
+              AND (:filterStages = false OR ms.id IN :stageIds OR ks.id IN :stageIds)
+              AND (:filterYears = false OR my.id IN :yearIds OR ky.id IN :yearIds)
+            ORDER BY u.firstName ASC, u.secondName ASC, u.thirdName ASC, u.lastName ASC, u.id ASC
+        """,
+        countQuery = """
+            SELECT COUNT(u.id)
+            FROM User u
+            LEFT JOIN u.makhdoomProfile mp
+            LEFT JOIN mp.educationalStage ms
+            LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.khademProfile kp
+            LEFT JOIN kp.educationalStage ks
+            LEFT JOIN kp.educationalYear ky
+            WHERE u.deleted = false
+              AND u.status = :activeStatus
+              AND (:filterRoles = false OR u.role IN :roles)
+              AND (:filterStages = false OR ms.id IN :stageIds OR ks.id IN :stageIds)
+              AND (:filterYears = false OR my.id IN :yearIds OR ky.id IN :yearIds)
+        """
+    )
+    fun findExportUsersAllMatching(
+        @Param("activeStatus") activeStatus: UserStatus,
+        @Param("filterRoles") filterRoles: Boolean,
+        @Param("roles") roles: Collection<UserRole>,
+        @Param("filterStages") filterStages: Boolean,
+        @Param("stageIds") stageIds: Collection<Long>,
+        @Param("filterYears") filterYears: Boolean,
+        @Param("yearIds") yearIds: Collection<Long>,
+        pageable: Pageable
+    ): Page<AttendanceExportUserProjection>
 }

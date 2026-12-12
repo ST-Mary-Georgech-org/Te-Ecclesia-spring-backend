@@ -75,3 +75,11 @@ class DeaconsYearHasAssignedUsersException(
 open class ConflictException(
     message: String = "error.conflict"
 ) : RuntimeException(message)
+
+class InvalidAttendanceExportException(
+    message: String = "error.attendance.export_scope_required"
+) : RuntimeException(message)
+
+class InvalidRefreshTokenException(
+    message: String = "error.auth.invalid_refresh_token"
+) : RuntimeException(message)

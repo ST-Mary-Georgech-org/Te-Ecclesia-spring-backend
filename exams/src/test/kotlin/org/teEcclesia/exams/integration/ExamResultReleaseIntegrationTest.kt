@@ -240,7 +240,10 @@ class ExamResultReleaseIntegrationTest {
                 blueprintRules = emptyList(),
                 pinnedQuestions = listOf(CreatePinnedQuestionRequest(questionId = mcq.id, displayOrder = 1)),
                 examType = ExamType.ONLINE,
-                passingScore = BigDecimal("5.00")
+                passingScore = BigDecimal("5.00"),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
 
@@ -252,6 +255,8 @@ class ExamResultReleaseIntegrationTest {
             request = SubmitExamRequest(
                 submissionReason = ExamSubmissionReason.NORMAL,
                 submittedAt = null,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null,
                 answers = listOf(
                     SubmitAnswerRequest(
                         questionId = mcq.id,
@@ -396,7 +401,9 @@ class ExamResultReleaseIntegrationTest {
                 SubmitExamRequest(
                     answers = emptyList(),
                     submissionReason = ExamSubmissionReason.NORMAL,
-                    submittedAt = null
+                    submittedAt = null,
+                    resourceLinkOpenedAt = null,
+                    resourceLinkCopiedAt = null
                 )
             )
         }

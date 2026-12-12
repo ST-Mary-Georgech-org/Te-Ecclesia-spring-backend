@@ -39,10 +39,12 @@ import org.teEcclesia.identity.service.UserCodeGenerator
 import org.teEcclesia.identity.service.UserValidationHelper
 import org.teEcclesia.identity.api.controller.InternalAuthController
 import org.springframework.transaction.PlatformTransactionManager
+import org.teEcclesia.identity.attendance.api.AttendanceController
 import org.teEcclesia.identity.attendance.repository.ChurchServiceRepository
 import org.teEcclesia.identity.attendance.repository.EventAttendeeRepository
 import org.teEcclesia.identity.attendance.repository.RepeatedEventRepository
 import org.teEcclesia.identity.attendance.repository.ServiceEventRepository
+import org.teEcclesia.identity.attendance.service.AttendanceExcelExportService
 import org.teEcclesia.identity.attendance.service.AttendanceService
 import org.teEcclesia.identity.repository.ParentProfileRepository
 import org.teEcclesia.identity.repository.ScheduledNotificationRepository
@@ -285,6 +287,32 @@ class IdentityTestApplication {
             platformTransactionManager = platformTransactionManager,
             cdnEndpoint = "https://cdn.test",
             profileImageDirectory = "profile"
+        )
+    }
+
+    @Bean
+    fun attendanceExcelExportService(
+        churchServiceRepository: ChurchServiceRepository,
+        serviceEventRepository: ServiceEventRepository,
+        eventAttendeeRepository: EventAttendeeRepository,
+        userRepository: UserRepository
+    ): AttendanceExcelExportService {
+        return AttendanceExcelExportService(
+            churchServiceRepository = churchServiceRepository,
+            serviceEventRepository = serviceEventRepository,
+            eventAttendeeRepository = eventAttendeeRepository,
+            userRepository = userRepository
+        )
+    }
+
+    @Bean
+    fun attendanceController(
+        attendanceService: AttendanceService,
+        attendanceExcelExportService: AttendanceExcelExportService
+    ): AttendanceController {
+        return AttendanceController(
+            attendanceService = attendanceService,
+            attendanceExcelExportService = attendanceExcelExportService
         )
     }
 }

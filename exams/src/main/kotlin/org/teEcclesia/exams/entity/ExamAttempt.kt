@@ -106,7 +106,13 @@ data class ExamAttempt(
     val graderNotes: String? = null,
 
     @Column(name = "absent_marked_at", nullable = true)
-    val absentMarkedAt: Instant? = null
+    val absentMarkedAt: Instant? = null,
+
+    @Column(name = "resource_link_opened_at", nullable = true)
+    val resourceLinkOpenedAt: Instant? = null,
+
+    @Column(name = "resource_link_copied_at", nullable = true)
+    val resourceLinkCopiedAt: Instant? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

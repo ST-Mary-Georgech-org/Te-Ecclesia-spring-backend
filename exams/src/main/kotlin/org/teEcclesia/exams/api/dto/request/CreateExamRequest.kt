@@ -39,5 +39,8 @@ data class CreateExamRequest(
     val attendanceEventIds: List<Long>,
     val examType: ExamType? = null,
     val passingScore: BigDecimal? = null,
-    val showQuestionPoints: Boolean = false
+    val showQuestionPoints: Boolean = false,
+    val durationMinutes: Int?,
+    val resourceUrl: String?,
+    val resourceLabel: String?
 )

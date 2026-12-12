@@ -13,5 +13,10 @@ data class TakeExamResponse(
     val showQuestionPoints: Boolean,
     val startAt: Instant,
     val endAt: Instant,
+    val durationMinutes: Int?,
+    val startedAt: Instant?,
+    val effectiveEndAt: Instant,
+    val resourceUrl: String?,
+    val resourceLabel: String?,
     val questions: List<TakeExamQuestionResponse>
 )

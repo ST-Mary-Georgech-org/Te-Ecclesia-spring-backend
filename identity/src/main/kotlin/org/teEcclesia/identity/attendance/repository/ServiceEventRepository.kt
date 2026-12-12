@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.teEcclesia.identity.attendance.entity.ServiceEvent
+import org.teEcclesia.identity.attendance.repository.projection.AttendanceExportEventProjection
 import org.teEcclesia.identity.attendance.repository.projection.ServiceEventDetailsProjection
 import org.teEcclesia.identity.attendance.repository.projection.ServiceEventSearchProjection
 import java.time.LocalDate
@@ -52,6 +53,7 @@ interface ServiceEventRepository : JpaRepository<ServiceEvent, Long> {
             LEFT JOIN EventAttendee ea ON ea.eventId = se.id
             WHERE cs.deleted = false
               AND (:serviceId = -1L OR se.serviceId = :serviceId)
+              AND (:filterManagedServices = false OR se.serviceId IN :managedServiceIds)
               AND se.eventDate >= :fromDate
               AND se.eventDate <= :toDate
               AND (:query = '' OR LOWER(COALESCE(se.name, '')) LIKE LOWER(CONCAT('%', :query, '%'))
@@ -65,6 +67,7 @@ interface ServiceEventRepository : JpaRepository<ServiceEvent, Long> {
             JOIN ChurchService cs ON cs.id = se.serviceId
             WHERE cs.deleted = false
               AND (:serviceId = -1L OR se.serviceId = :serviceId)
+              AND (:filterManagedServices = false OR se.serviceId IN :managedServiceIds)
               AND se.eventDate >= :fromDate
               AND se.eventDate <= :toDate
               AND (:query = '' OR LOWER(COALESCE(se.name, '')) LIKE LOWER(CONCAT('%', :query, '%'))
@@ -76,8 +79,55 @@ interface ServiceEventRepository : JpaRepository<ServiceEvent, Long> {
         @Param("serviceId") serviceId: Long,
         @Param("fromDate") fromDate: LocalDate,
         @Param("toDate") toDate: LocalDate,
+        @Param("filterManagedServices") filterManagedServices: Boolean,
+        @Param("managedServiceIds") managedServiceIds: Collection<Long>,
         pageable: Pageable
     ): Page<ServiceEventSearchProjection>
+
+    @Query(
+        """
+            SELECT
+                se.id AS id,
+                se.serviceId AS serviceId,
+                cs.name AS serviceName,
+                se.name AS name,
+                se.eventDate AS eventDate,
+                se.startTime AS startTime
+            FROM ServiceEvent se
+            JOIN ChurchService cs ON cs.id = se.serviceId
+            WHERE cs.deleted = false
+              AND se.serviceId = :serviceId
+              AND se.eventDate >= :fromDate
+              AND se.eventDate <= :toDate
+            ORDER BY se.eventDate ASC, se.startTime ASC, se.id ASC
+        """
+    )
+    fun findExportEventsByServiceId(
+        @Param("serviceId") serviceId: Long,
+        @Param("fromDate") fromDate: LocalDate,
+        @Param("toDate") toDate: LocalDate,
+        pageable: Pageable
+    ): List<AttendanceExportEventProjection>
+
+    @Query(
+        """
+            SELECT
+                se.id AS id,
+                se.serviceId AS serviceId,
+                cs.name AS serviceName,
+                se.name AS name,
+                se.eventDate AS eventDate,
+                se.startTime AS startTime
+            FROM ServiceEvent se
+            JOIN ChurchService cs ON cs.id = se.serviceId
+            WHERE cs.deleted = false
+              AND se.id IN :eventIds
+            ORDER BY se.eventDate ASC, se.startTime ASC, se.id ASC
+        """
+    )
+    fun findExportEventsByIdIn(
+        @Param("eventIds") eventIds: Collection<Long>
+    ): List<AttendanceExportEventProjection>
 
     @Query(
         """

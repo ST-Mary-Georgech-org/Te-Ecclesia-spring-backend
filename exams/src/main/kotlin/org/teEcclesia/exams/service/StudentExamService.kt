@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.springframework.transaction.support.TransactionOperations
 import org.springframework.web.multipart.MultipartFile
+import org.teEcclesia.exams.api.dto.request.RecordResourceInteractionRequest
 import org.teEcclesia.exams.api.dto.request.SubmitAnswerRequest
 import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
@@ -24,6 +25,7 @@ import org.teEcclesia.exams.engine.ExamAllowedFileTypes
 import org.teEcclesia.exams.engine.ExamAttemptSampler
 import org.teEcclesia.exams.engine.ExamAutoGrader
 import org.teEcclesia.exams.engine.ExamBlockEvaluator
+import org.teEcclesia.exams.engine.ExamDeadlineResolver
 import org.teEcclesia.exams.engine.ExamQuestionResponseMapper
 import org.teEcclesia.exams.engine.QuestionPoolCandidate
 import org.teEcclesia.exams.engine.TextNormalizer
@@ -43,6 +45,7 @@ import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.entity.enums.ResourceLinkInteractionType
 import org.teEcclesia.exams.entity.enums.ResultVisibilityMode
 import org.teEcclesia.exams.entity.enums.StudentExamStatus
 import org.teEcclesia.exams.entity.enums.StudentResultStatus
@@ -100,6 +103,7 @@ class StudentExamService(
     private val userRepository: UserRepository,
     private val eventAttendeeRepository: EventAttendeeRepository,
     private val examBlockEvaluator: ExamBlockEvaluator,
+    private val examDeadlineResolver: ExamDeadlineResolver,
     private val examAttemptSampler: ExamAttemptSampler,
     private val examAutoGrader: ExamAutoGrader,
     private val examQuestionResponseMapper: ExamQuestionResponseMapper,
@@ -180,6 +184,15 @@ class StudentExamService(
         return examsPage.map { exam ->
             val attempt = attemptsByExamId[exam.id]
             val isSubmitted = attempt?.attemptStatus == ExamAttemptStatus.SUBMITTED && attempt.absentMarkedAt == null
+            val attemptEffectiveEndAt = if (
+                exam.examType == ExamType.ONLINE &&
+                attempt != null &&
+                attempt.attemptStatus == ExamAttemptStatus.IN_PROGRESS
+            ) {
+                examDeadlineResolver.resolveEffectiveDeadline(exam, attempt.startedAt)
+            } else {
+                null
+            }
 
             val blockEvaluation = if (exam.examType == ExamType.DIRECT_GRADE || isSubmitted) {
                 null
@@ -199,6 +212,8 @@ class StudentExamService(
                     isSubmitted -> StudentExamStatus.SUBMITTED
                     blockEvaluation?.blocked == true -> StudentExamStatus.BLOCKED
                     now.isBefore(exam.startAt) -> StudentExamStatus.UPCOMING
+                    attemptEffectiveEndAt != null && !now.isAfter(attemptEffectiveEndAt) -> StudentExamStatus.ACTIVE
+                    attemptEffectiveEndAt != null && now.isAfter(attemptEffectiveEndAt) -> StudentExamStatus.MISSED
                     now.isAfter(exam.endAt) -> StudentExamStatus.MISSED
                     else -> StudentExamStatus.ACTIVE
                 }
@@ -261,6 +276,8 @@ class StudentExamService(
                 totalScore = exam.totalScore,
                 startAt = exam.startAt,
                 endAt = exam.endAt,
+                durationMinutes = exam.durationMinutes,
+                attemptEffectiveEndAt = attemptEffectiveEndAt,
                 status = status,
                 questionCount = totalQuestions,
                 blockInfo = blockInfo,
@@ -405,16 +422,22 @@ class StudentExamService(
         appFlavor: AppFlavor,
         now: Instant
     ): TakeExamResponse {
-        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
+        val (exam, _) = loadAndValidateStartedExamForStudent(studentId, examId, now)
 
         val existingAttempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
         val (attempt, attemptQuestions) = if (existingAttempt != null) {
             if (existingAttempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
                 throw ExamAlreadySubmittedException()
             }
+            if (!examDeadlineResolver.isActiveAttemptResumable(exam, existingAttempt, now)) {
+                throw ExamEndedException()
+            }
             val lockedQuestions = examAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(existingAttempt.id)
             existingAttempt to lockedQuestions
         } else {
+            if (!examDeadlineResolver.isNewAttemptAllowed(exam, now)) {
+                throw ExamEndedException()
+            }
             val rules = examBlueprintRuleRepository.findByExamIdOrderByDisplayOrderAsc(examId)
             val pinned = examPinnedQuestionRepository.findByExamIdOrderByDisplayOrderAsc(examId)
             val activePool = questionBankRepository.findActivePoolCandidatesByLevelId(exam.level.id).map {
@@ -479,6 +502,7 @@ class StudentExamService(
             attemptQuestions = attemptQuestions,
             showQuestionPoints = exam.showQuestionPoints
         )
+        val effectiveEndAt = examDeadlineResolver.resolveEffectiveDeadline(exam, attempt.startedAt)
         return TakeExamResponse(
             id = exam.id,
             attemptId = attempt.id,
@@ -488,6 +512,11 @@ class StudentExamService(
             showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
+            durationMinutes = exam.durationMinutes,
+            startedAt = attempt.startedAt,
+            effectiveEndAt = effectiveEndAt,
+            resourceUrl = exam.resourceUrl,
+            resourceLabel = exam.resourceLabel,
             questions = questionDtos
         )
     }
@@ -497,17 +526,21 @@ class StudentExamService(
         examId: Long,
         now: Instant
     ): TakeExamResponse {
-        val (exam, _) = loadAndValidateActiveExamForStudent(studentId, examId, now)
+        val (exam, _) = loadAndValidateStartedExamForStudent(studentId, examId, now)
         val existingAttempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
             ?: throw ExamAttemptNotFoundException()
         if (existingAttempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
             throw ExamAlreadySubmittedException()
+        }
+        if (!examDeadlineResolver.isActiveAttemptResumable(exam, existingAttempt, now)) {
+            throw ExamEndedException()
         }
         val lockedQuestions = examAttemptQuestionRepository.findByAttemptIdOrderByQuestionOrderAsc(existingAttempt.id)
         val questionDtos = examQuestionResponseMapper.mapFromAttemptQuestions(
             attemptQuestions = lockedQuestions,
             showQuestionPoints = exam.showQuestionPoints
         )
+        val effectiveEndAt = examDeadlineResolver.resolveEffectiveDeadline(exam, existingAttempt.startedAt)
         return TakeExamResponse(
             id = exam.id,
             attemptId = existingAttempt.id,
@@ -517,6 +550,11 @@ class StudentExamService(
             showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
+            durationMinutes = exam.durationMinutes,
+            startedAt = existingAttempt.startedAt,
+            effectiveEndAt = effectiveEndAt,
+            resourceUrl = exam.resourceUrl,
+            resourceLabel = exam.resourceLabel,
             questions = questionDtos
         )
     }
@@ -528,11 +566,15 @@ class StudentExamService(
         file: MultipartFile
     ): ExamMediaUploadResponse {
         val uploadSpec = executeInTransaction {
-            loadAndValidateActiveExamForStudent(studentId, examId, Instant.now())
+            val now = Instant.now()
+            val (exam, _) = loadAndValidateStartedExamForStudent(studentId, examId, now)
             val attempt = examAttemptRepository.findByExamIdAndUserIdAndArchivedAtIsNull(examId, studentId)
                 ?: throw ExamAttemptNotFoundException()
             if (attempt.attemptStatus == ExamAttemptStatus.SUBMITTED) {
                 throw ExamAlreadySubmittedException()
+            }
+            if (!examDeadlineResolver.isActiveAttemptResumable(exam, attempt, now)) {
+                throw ExamEndedException()
             }
 
             val attemptQuestion = examAttemptQuestionRepository.findByAttemptIdAndQuestionId(attempt.id, questionId)
@@ -687,6 +729,20 @@ class StudentExamService(
         }
         val totalScore = if (hasPendingManual) null else autoGradedScore
 
+        val hasResourceUrl = exam.resourceUrl != null
+        val mergedOpenedAt = if (hasResourceUrl) {
+            attempt.resourceLinkOpenedAt
+                ?: request.resourceLinkOpenedAt?.coerceIn(attempt.startedAt, effectiveSubmittedAt)
+        } else {
+            attempt.resourceLinkOpenedAt
+        }
+        val mergedCopiedAt = if (hasResourceUrl) {
+            attempt.resourceLinkCopiedAt
+                ?: request.resourceLinkCopiedAt?.coerceIn(attempt.startedAt, effectiveSubmittedAt)
+        } else {
+            attempt.resourceLinkCopiedAt
+        }
+
         val savedAttempt = examAttemptRepository.save(
             attempt.copy(
                 attemptStatus = ExamAttemptStatus.SUBMITTED,
@@ -695,7 +751,9 @@ class StudentExamService(
                 autoGradedScore = autoGradedScore,
                 manualGradedScore = null,
                 totalScore = totalScore,
-                submissionReason = request.submissionReason
+                submissionReason = request.submissionReason,
+                resourceLinkOpenedAt = mergedOpenedAt,
+                resourceLinkCopiedAt = mergedCopiedAt
             )
         )
 
@@ -735,19 +793,45 @@ class StudentExamService(
         )
     }
 
+    @Transactional
+    fun recordResourceLinkInteraction(
+        studentId: UUID,
+        examId: Long,
+        request: RecordResourceInteractionRequest
+    ) {
+        val attempt = examAttemptRepository.findActiveByExamIdAndUserIdForUpdate(examId, studentId) ?: return
+        if (attempt.attemptStatus != ExamAttemptStatus.IN_PROGRESS || attempt.exam.resourceUrl == null) {
+            return
+        }
+        val now = Instant.now()
+        val effectiveTimestamp = request.occurredAt?.coerceIn(attempt.startedAt, now) ?: now
+        val updated = when (request.interactionType) {
+            ResourceLinkInteractionType.OPENED -> {
+                if (attempt.resourceLinkOpenedAt != null) return
+                attempt.copy(resourceLinkOpenedAt = effectiveTimestamp)
+            }
+            ResourceLinkInteractionType.COPIED -> {
+                if (attempt.resourceLinkCopiedAt != null) return
+                attempt.copy(resourceLinkCopiedAt = effectiveTimestamp)
+            }
+        }
+        examAttemptRepository.save(updated)
+    }
+
     private fun resolveSubmissionTimestamp(
         request: SubmitExamRequest,
         attempt: ExamAttempt,
         exam: Exam,
         now: Instant
     ): Instant {
+        val effectiveDeadline = examDeadlineResolver.resolveEffectiveDeadline(exam, attempt.startedAt)
         val clientSubmittedAt = request.submittedAt
         if (clientSubmittedAt == null) {
-            if (now.isAfter(exam.endAt)) {
+            if (now.isAfter(effectiveDeadline)) {
                 if (request.submissionReason == ExamSubmissionReason.NORMAL) {
                     throw ExamEndedException()
                 }
-                return exam.endAt
+                return effectiveDeadline
             }
             return now
         }
@@ -760,7 +844,7 @@ class StudentExamService(
 
         return when {
             clientSubmittedAt.isBefore(attempt.startedAt) -> attempt.startedAt
-            clientSubmittedAt.isAfter(exam.endAt) -> exam.endAt
+            clientSubmittedAt.isAfter(effectiveDeadline) -> effectiveDeadline
             else -> clientSubmittedAt
         }
     }
@@ -780,19 +864,6 @@ class StudentExamService(
             fileSizeBytes = null,
             audioDurationSeconds = null
         )
-    }
-
-    private fun loadAndValidateActiveExamForStudent(
-        studentId: UUID,
-        examId: Long,
-        now: Instant
-    ): Pair<Exam, User> {
-        val (exam, user) = loadAndValidateStartedExamForStudent(studentId, examId, now)
-        if (now.isAfter(exam.endAt)) {
-            throw ExamEndedException()
-        }
-
-        return exam to user
     }
 
     private fun loadAndValidateStartedExamForStudent(

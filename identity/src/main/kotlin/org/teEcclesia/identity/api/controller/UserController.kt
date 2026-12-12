@@ -132,7 +132,7 @@ class UserController(
         @PathVariable userId: UUID,
         @RequestBody request: ActionReasonRequest
     ): ResponseEntity<Void> {
-        authorizeAdminOrKhadem(callerId)
+        authorizeAdminOrKhadem(callerId, requireApprovePermission = true)
         userService.rejectUser(userId, request.reason, callerId = callerId)
         return ResponseEntity.ok().build()
     }

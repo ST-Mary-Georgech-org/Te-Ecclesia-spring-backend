@@ -20,4 +20,6 @@ interface AdminSubmissionSummaryProjection {
     fun getMaxPossibleScore(): BigDecimal
     fun getAppFlavor(): AppFlavor
     fun getSubmissionReason(): ExamSubmissionReason
+    fun getResourceLinkOpenedAt(): Instant?
+    fun getResourceLinkCopiedAt(): Instant?
 }

@@ -17,5 +17,8 @@ interface AdminExamSummaryProjection {
     fun getShowQuestionPoints(): Boolean
     fun getStartAt(): Instant
     fun getEndAt(): Instant
+    fun getDurationMinutes(): Int?
+    fun getResourceUrl(): String?
+    fun getResourceLabel(): String?
     fun getResultsPublishedAt(): Instant?
 }

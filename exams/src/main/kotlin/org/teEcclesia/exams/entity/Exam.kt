@@ -106,7 +106,16 @@ data class Exam(
     val showCorrectAnswers: Boolean = false,
 
     @Column(name = "show_question_points", nullable = false, columnDefinition = "boolean default false")
-    val showQuestionPoints: Boolean = false
+    val showQuestionPoints: Boolean = false,
+
+    @Column(name = "duration_minutes", nullable = true)
+    val durationMinutes: Int? = null,
+
+    @Column(name = "resource_url", length = 2048, nullable = true)
+    val resourceUrl: String? = null,
+
+    @Column(name = "resource_label", length = 255, nullable = true)
+    val resourceLabel: String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true

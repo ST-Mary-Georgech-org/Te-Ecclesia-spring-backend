@@ -7,9 +7,12 @@ import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 import org.teEcclesia.identity.attendance.entity.EventAttendee
+import org.teEcclesia.identity.attendance.repository.projection.AttendanceExportUserProjection
+import org.teEcclesia.identity.attendance.repository.projection.AttendancePairProjection
 import org.teEcclesia.identity.attendance.repository.projection.EventAttendeeProjection
 import org.teEcclesia.identity.attendance.repository.projection.UserAttendanceHistoryProjection
-import org.teEcclesia.identity.entity.User
+import org.teEcclesia.identity.entity.enums.UserRole
+import org.teEcclesia.identity.entity.enums.UserStatus
 import java.util.UUID
 
 interface EventAttendeeRepository : JpaRepository<EventAttendee, Long> {
@@ -85,6 +88,86 @@ interface EventAttendeeRepository : JpaRepository<EventAttendee, Long> {
     @Modifying
     @Query("DELETE FROM EventAttendee ea WHERE ea.eventId = :eventId AND ea.userId = :userId")
     fun deleteByEventIdAndUserId(@Param("eventId") eventId: Long, @Param("userId") userId: UUID)
+
+    @Query(
+        """
+            SELECT ea.userId AS userId, ea.eventId AS eventId
+            FROM EventAttendee ea
+            WHERE ea.eventId IN :eventIds AND ea.userId IN :userIds
+        """
+    )
+    fun findAttendancePairs(
+        @Param("eventIds") eventIds: Collection<Long>,
+        @Param("userIds") userIds: Collection<UUID>
+    ): List<AttendancePairProjection>
+
+    @Query(
+        value = """
+            SELECT
+                u.id AS userId,
+                u.code AS code,
+                u.firstName AS firstName,
+                u.secondName AS secondName,
+                u.thirdName AS thirdName,
+                u.lastName AS lastName,
+                u.role AS role,
+                ms.nameAr AS makhdoomStageAr,
+                ms.nameEn AS makhdoomStageEn,
+                my.nameAr AS makhdoomYearAr,
+                my.nameEn AS makhdoomYearEn,
+                ks.nameAr AS khademStageAr,
+                ks.nameEn AS khademStageEn,
+                ky.nameAr AS khademYearAr,
+                ky.nameEn AS khademYearEn
+            FROM User u
+            LEFT JOIN u.makhdoomProfile mp
+            LEFT JOIN mp.educationalStage ms
+            LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.khademProfile kp
+            LEFT JOIN kp.educationalStage ks
+            LEFT JOIN kp.educationalYear ky
+            WHERE u.deleted = false
+              AND u.status = :activeStatus
+              AND EXISTS (
+                  SELECT 1 FROM EventAttendee ea
+                  WHERE ea.userId = u.id AND ea.eventId IN :eventIds
+              )
+              AND (:filterRoles = false OR u.role IN :roles)
+              AND (:filterStages = false OR ms.id IN :stageIds OR ks.id IN :stageIds)
+              AND (:filterYears = false OR my.id IN :yearIds OR ky.id IN :yearIds)
+            ORDER BY u.firstName ASC, u.secondName ASC, u.thirdName ASC, u.lastName ASC, u.id ASC
+        """,
+        countQuery = """
+            SELECT COUNT(u.id)
+            FROM User u
+            LEFT JOIN u.makhdoomProfile mp
+            LEFT JOIN mp.educationalStage ms
+            LEFT JOIN mp.educationalYear my
+            LEFT JOIN u.khademProfile kp
+            LEFT JOIN kp.educationalStage ks
+            LEFT JOIN kp.educationalYear ky
+            WHERE u.deleted = false
+              AND u.status = :activeStatus
+              AND EXISTS (
+                  SELECT 1 FROM EventAttendee ea
+                  WHERE ea.userId = u.id AND ea.eventId IN :eventIds
+              )
+              AND (:filterRoles = false OR u.role IN :roles)
+              AND (:filterStages = false OR ms.id IN :stageIds OR ks.id IN :stageIds)
+              AND (:filterYears = false OR my.id IN :yearIds OR ky.id IN :yearIds)
+        """
+    )
+    fun findExportUsersAttendeesOnly(
+        @Param("eventIds") eventIds: Collection<Long>,
+        @Param("activeStatus") activeStatus: UserStatus,
+        @Param("filterRoles") filterRoles: Boolean,
+        @Param("roles") roles: Collection<UserRole>,
+        @Param("filterStages") filterStages: Boolean,
+        @Param("stageIds") stageIds: Collection<Long>,
+        @Param("filterYears") filterYears: Boolean,
+        @Param("yearIds") yearIds: Collection<Long>,
+        pageable: Pageable
+    ): Page<AttendanceExportUserProjection>
 }
 
 

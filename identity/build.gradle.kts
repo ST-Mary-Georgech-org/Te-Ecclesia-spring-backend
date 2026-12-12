@@ -22,6 +22,7 @@ dependencies {
 	compileOnly("io.swagger.core.v3:swagger-annotations:2.2.22")
 	runtimeOnly("io.jsonwebtoken:jjwt-jackson:0.11.5")
 	implementation("org.springframework.boot:spring-boot-starter-validation")
+	implementation("org.apache.poi:poi-ooxml:5.4.1")
 	implementation("org.jetbrains.kotlin:kotlin-reflect")
 	testImplementation("org.springframework.boot:spring-boot-starter-test")
 	testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")

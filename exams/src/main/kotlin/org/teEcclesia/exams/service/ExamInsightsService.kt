@@ -216,7 +216,10 @@ class ExamInsightsService(
                 graderNotes = row.getGraderNotes(),
                 submittedAt = row.getSubmittedAt(),
                 gradedAt = row.getGradedAt(),
-                gradedByName = row.getGradedByName()
+                gradedByName = row.getGradedByName(),
+                examResourceUrl = exam.resourceUrl,
+                resourceLinkOpenedAt = row.getResourceLinkOpenedAt(),
+                resourceLinkCopiedAt = row.getResourceLinkCopiedAt()
             )
         }
     }
