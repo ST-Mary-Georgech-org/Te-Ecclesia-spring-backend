@@ -14,6 +14,8 @@ data class StudentExamSummaryResponse(
     val totalScore: BigDecimal,
     val startAt: Instant,
     val endAt: Instant,
+    val durationMinutes: Int?,
+    val attemptEffectiveEndAt: Instant?,
     val status: StudentExamStatus,
     val questionCount: Int,
     val blockInfo: StudentExamBlockInfoResponse?,

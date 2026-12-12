@@ -93,7 +93,9 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                    a.totalScore AS totalScore,
                    a.maxPossibleScore AS maxPossibleScore,
                    a.appFlavor AS appFlavor,
-                   a.submissionReason AS submissionReason
+                   a.submissionReason AS submissionReason,
+                   a.resourceLinkOpenedAt AS resourceLinkOpenedAt,
+                   a.resourceLinkCopiedAt AS resourceLinkCopiedAt
             FROM ExamAttempt a
             JOIN a.user u
             WHERE a.exam.id = :examId
@@ -154,7 +156,9 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                    a.gradedAt AS gradedAt,
                    gb.displayName AS gradedByName,
                    a.graderNotes AS graderNotes,
-                   a.absentMarkedAt AS absentMarkedAt
+                   a.absentMarkedAt AS absentMarkedAt,
+                   a.resourceLinkOpenedAt AS resourceLinkOpenedAt,
+                   a.resourceLinkCopiedAt AS resourceLinkCopiedAt
             FROM User u
             LEFT JOIN u.deaconsSchoolYear y
             LEFT JOIN ExamAttempt a ON a.user.id = u.id AND a.exam.id = :examId AND a.archivedAt IS NULL

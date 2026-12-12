@@ -14,6 +14,7 @@ import org.teEcclesia.identity.api.dto.response.InitiateWhatsAppVerificationResp
 import org.teEcclesia.identity.entity.*
 import org.teEcclesia.identity.exception.AccountBlockedException
 import org.teEcclesia.identity.exception.InvalidCredentialsException
+import org.teEcclesia.identity.exception.InvalidRefreshTokenException
 import org.teEcclesia.identity.exception.TokenExpiredException
 import org.teEcclesia.identity.exception.UnauthorizedException
 import org.teEcclesia.identity.exception.UserAlreadyExistsException
@@ -600,7 +601,7 @@ class AuthService(
             }
 
             val refreshTokenEntity = refreshTokenRepository.findByToken(request.refreshToken)
-                ?: throw UnauthorizedException("error.auth.invalid_refresh_token")
+                ?: throw InvalidRefreshTokenException("error.auth.invalid_refresh_token")
 
             val userId = refreshTokenEntity.userId
             val oldDeviceToken = refreshTokenEntity.deviceToken
@@ -627,7 +628,7 @@ class AuthService(
                 rotatedTokensGraceCache[request.refreshToken] = RotatedTokenGraceEntry(response)
                 response
             } else {
-                throw UnauthorizedException("error.auth.invalid_refresh_token")
+                throw InvalidRefreshTokenException("error.auth.invalid_refresh_token")
             }
         }
     }
@@ -650,7 +651,7 @@ class AuthService(
             }
 
             val refreshTokenEntity = refreshTokenRepository.findByToken(request.refreshToken)
-                ?: throw UnauthorizedException("error.auth.invalid_refresh_token")
+                ?: throw InvalidRefreshTokenException("error.auth.invalid_refresh_token")
 
             val userId = refreshTokenEntity.userId
             val oldDeviceToken = refreshTokenEntity.deviceToken
@@ -685,7 +686,7 @@ class AuthService(
                 rotatedTokensGraceCache[request.refreshToken] = RotatedTokenGraceEntry(response)
                 response
             } else {
-                throw UnauthorizedException("error.auth.invalid_refresh_token")
+                throw InvalidRefreshTokenException("error.auth.invalid_refresh_token")
             }
         }
     }

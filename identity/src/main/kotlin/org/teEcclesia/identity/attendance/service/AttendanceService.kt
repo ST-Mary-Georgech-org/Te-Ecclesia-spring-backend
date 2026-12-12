@@ -337,17 +337,35 @@ class AttendanceService(
         serviceId: Long?,
         fromDate: LocalDate?,
         toDate: LocalDate?,
-        pageable: Pageable
+        pageable: Pageable,
+        managedOnly: Boolean = false,
+        callerId: UUID? = null
     ): Page<ServiceEventSearchResponse> {
         val normalizedQuery = query?.trim().orEmpty()
         val effectiveServiceId = serviceId ?: -1L
         val effectiveFromDate = fromDate ?: LocalDate.of(1900, 1, 1)
         val effectiveToDate = toDate ?: LocalDate.of(9999, 12, 31)
+
+        val callerRole = SecurityContextUtils.getCurrentUserRole()
+        val filterManagedServices = managedOnly && callerRole != UserRole.ADMIN
+        val managedServiceIds = if (filterManagedServices) {
+            val id = callerId ?: throw UnauthorizedException("error.auth.unauthorized")
+            val ids = churchServiceRepository.findAllManagedServiceIdsByServantId(id)
+            if (ids.isEmpty()) {
+                return Page.empty(pageable)
+            }
+            ids
+        } else {
+            listOf(-1L)
+        }
+
         return serviceEventRepository.searchEvents(
             query = normalizedQuery,
             serviceId = effectiveServiceId,
             fromDate = effectiveFromDate,
             toDate = effectiveToDate,
+            filterManagedServices = filterManagedServices,
+            managedServiceIds = managedServiceIds,
             pageable = pageable
         ).map {
             ServiceEventSearchResponse(

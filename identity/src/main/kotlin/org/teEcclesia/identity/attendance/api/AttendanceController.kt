@@ -5,6 +5,8 @@ import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.data.web.PageableDefault
 import org.springframework.format.annotation.DateTimeFormat
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.access.prepost.PreAuthorize
 import org.springframework.security.core.annotation.AuthenticationPrincipal
@@ -17,7 +19,9 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody
 import org.teEcclesia.identity.attendance.dto.AddAttendeeRequest
+import org.teEcclesia.identity.attendance.dto.AttendanceExportRequest
 import org.teEcclesia.identity.attendance.dto.AttendeeUserPreviewResponse
 import org.teEcclesia.identity.attendance.dto.ChurchServiceResponse
 import org.teEcclesia.identity.attendance.dto.CreateEventRequest
@@ -28,6 +32,7 @@ import org.teEcclesia.identity.attendance.dto.RepeatedEventResponse
 import org.teEcclesia.identity.attendance.dto.ServiceEventResponse
 import org.teEcclesia.identity.attendance.dto.ServiceEventSearchResponse
 import org.teEcclesia.identity.attendance.dto.UserAttendanceHistoryResponse
+import org.teEcclesia.identity.attendance.service.AttendanceExcelExportService
 import org.teEcclesia.identity.attendance.service.AttendanceService
 import java.time.LocalDate
 import java.util.UUID
@@ -35,7 +40,8 @@ import java.util.UUID
 @RestController
 @RequestMapping("/api/v1/attendance")
 class AttendanceController(
-    private val attendanceService: AttendanceService
+    private val attendanceService: AttendanceService,
+    private val attendanceExcelExportService: AttendanceExcelExportService
 ) {
 
     @GetMapping("/services")
@@ -78,13 +84,33 @@ class AttendanceController(
     @GetMapping("/events/search")
     @PreAuthorize("hasAnyRole('ADMIN', 'KHADEM')")
     fun searchEvents(
+        @AuthenticationPrincipal callerId: UUID,
         @RequestParam(required = false) query: String?,
         @RequestParam(required = false) serviceId: Long?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) fromDate: LocalDate?,
         @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) toDate: LocalDate?,
+        @RequestParam(required = false, defaultValue = "false") managedOnly: Boolean,
         @PageableDefault(size = 20) pageable: Pageable
     ): ResponseEntity<Page<ServiceEventSearchResponse>> {
-        return ResponseEntity.ok(attendanceService.searchEvents(query, serviceId, fromDate, toDate, pageable))
+        return ResponseEntity.ok(
+            attendanceService.searchEvents(query, serviceId, fromDate, toDate, pageable, managedOnly, callerId)
+        )
+    }
+
+    @PostMapping("/export-excel")
+    @PreAuthorize("hasAnyRole('ADMIN', 'KHADEM')")
+    fun exportAttendanceExcel(
+        @AuthenticationPrincipal callerId: UUID,
+        @Valid @RequestBody request: AttendanceExportRequest
+    ): ResponseEntity<StreamingResponseBody> {
+        val prepared = attendanceExcelExportService.prepareExport(callerId, request)
+        val body = StreamingResponseBody { outputStream ->
+            attendanceExcelExportService.writeExport(prepared, outputStream)
+        }
+        return ResponseEntity.ok()
+            .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+            .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"attendance_export.xlsx\"")
+            .body(body)
     }
 
     @GetMapping("/services/{serviceId}/events")

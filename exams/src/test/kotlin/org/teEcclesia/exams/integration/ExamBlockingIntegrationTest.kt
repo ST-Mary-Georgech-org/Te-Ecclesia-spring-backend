@@ -206,7 +206,10 @@ class ExamBlockingIntegrationTest {
             pinnedQuestions = emptyList(),
             blockedUserIds = listOf(studentA.id),
             minAttendancePercentage = 50,
-            attendanceEventIds = listOf(event1.id, event2.id)
+            attendanceEventIds = listOf(event1.id, event2.id),
+            durationMinutes = null,
+            resourceUrl = null,
+            resourceLabel = null
         )
 
         val stats = entityManagerFactory.unwrap(SessionFactory::class.java).statistics
@@ -268,7 +271,10 @@ class ExamBlockingIntegrationTest {
                 pinnedQuestions = emptyList(),
                 blockedUserIds = listOf(studentA.id),
                 minAttendancePercentage = 50,
-                attendanceEventIds = listOf(event1.id, event2.id)
+                attendanceEventIds = listOf(event1.id, event2.id),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
 
@@ -318,7 +324,9 @@ class ExamBlockingIntegrationTest {
                     )
                 ),
                 submissionReason = ExamSubmissionReason.NORMAL,
-                submittedAt = null
+                submittedAt = null,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null
             )
         )
 
@@ -346,7 +354,10 @@ class ExamBlockingIntegrationTest {
             pinnedQuestions = emptyList(),
             blockedUserIds = emptyList(),
             minAttendancePercentage = null,
-            attendanceEventIds = emptyList()
+            attendanceEventIds = emptyList(),
+            durationMinutes = null,
+            resourceUrl = null,
+            resourceLabel = null
         )
 
         assertThrows<ExamValidationException> {
@@ -398,7 +409,9 @@ class ExamBlockingIntegrationTest {
                         )
                     ),
                     submissionReason = ExamSubmissionReason.NORMAL,
-                    submittedAt = null
+                    submittedAt = null,
+                    resourceLinkOpenedAt = null,
+                    resourceLinkCopiedAt = null
                 )
             )
         }

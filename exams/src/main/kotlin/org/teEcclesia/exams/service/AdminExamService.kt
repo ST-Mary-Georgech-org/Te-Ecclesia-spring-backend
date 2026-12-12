@@ -91,6 +91,7 @@ import org.teEcclesia.identity.repository.UserRepository
 import org.teEcclesia.storage.service.ExamMediaStorageService
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
 
@@ -198,6 +199,9 @@ class AdminExamService(
                 targetYearIds = targetYearsMap[exam.getId()].orEmpty(),
                 startAt = exam.getStartAt(),
                 endAt = exam.getEndAt(),
+                durationMinutes = exam.getDurationMinutes(),
+                resourceUrl = exam.getResourceUrl(),
+                resourceLabel = exam.getResourceLabel(),
                 status = resolveAdminExamStatus(exam.getStartAt(), exam.getEndAt(), now),
                 resultsPublished = exam.getResultsPublishedAt() != null,
                 resultsPublishedAt = exam.getResultsPublishedAt(),
@@ -249,6 +253,12 @@ class AdminExamService(
         val levelRef = levelRepository.getReferenceById(request.levelId)
         val userRef = userRepository.getReferenceById(creatorId)
         val defaultTopic = request.defaultTopicId?.let { topicsById[it] }
+        val normalizedResourceUrl = normalizeAndValidateResourceUrl(request.resourceUrl)
+        val normalizedResourceLabel = if (normalizedResourceUrl == null) {
+            null
+        } else {
+            request.resourceLabel?.trim()?.ifEmpty { null }?.take(255)
+        }
 
         val exam = examRepository.save(
             Exam(
@@ -265,6 +275,9 @@ class AdminExamService(
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
                 endAt = request.endAt,
+                durationMinutes = request.durationMinutes,
+                resourceUrl = normalizedResourceUrl,
+                resourceLabel = normalizedResourceLabel,
                 createdBy = userRef
             )
         )
@@ -314,6 +327,12 @@ class AdminExamService(
         val defaultTopic = request.defaultTopicId?.let { topicsById[it] }
         val defaultTopicRef = request.defaultTopicId?.let { questionTopicRepository.getReferenceById(it) }
         val managedTargetYears = targetYears.map { yearRepository.getReferenceById(it.id) }.toSet()
+        val normalizedResourceUrl = normalizeAndValidateResourceUrl(request.resourceUrl)
+        val normalizedResourceLabel = if (normalizedResourceUrl == null) {
+            null
+        } else {
+            request.resourceLabel?.trim()?.ifEmpty { null }?.take(255)
+        }
 
         val savedExam = examRepository.save(
             managedExam.copy(
@@ -328,7 +347,10 @@ class AdminExamService(
                 showQuestionPoints = if (managedExam.examType == ExamType.DIRECT_GRADE) false else request.showQuestionPoints,
                 minAttendancePercentage = request.minAttendancePercentage,
                 startAt = request.startAt,
-                endAt = request.endAt
+                endAt = request.endAt,
+                durationMinutes = request.durationMinutes,
+                resourceUrl = normalizedResourceUrl,
+                resourceLabel = normalizedResourceLabel
             )
         )
 
@@ -387,6 +409,8 @@ class AdminExamService(
             questionsById = questionsById,
             showQuestionPoints = exam.showQuestionPoints
         )
+        val now = Instant.now()
+        val effectiveEndAt = exam.durationMinutes?.let { now.plusSeconds(it.toLong() * 60L) } ?: exam.endAt
         return TakeExamResponse(
             id = exam.id,
             attemptId = UUID.randomUUID(),
@@ -396,6 +420,11 @@ class AdminExamService(
             showQuestionPoints = exam.showQuestionPoints,
             startAt = exam.startAt,
             endAt = exam.endAt,
+            durationMinutes = exam.durationMinutes,
+            startedAt = now,
+            effectiveEndAt = effectiveEndAt,
+            resourceUrl = exam.resourceUrl,
+            resourceLabel = exam.resourceLabel,
             questions = questionDtos
         )
     }
@@ -409,6 +438,12 @@ class AdminExamService(
                 throw ExamValidationException("error.exam.invalid_passing_score")
             }
         }
+        if (request.durationMinutes != null) {
+            if (examType != ExamType.ONLINE || request.durationMinutes !in 1..1440) {
+                throw ExamValidationException("error.exam.invalid_duration_minutes")
+            }
+        }
+        normalizeAndValidateResourceUrl(request.resourceUrl)
         val validTimeRange = if (examType == ExamType.DIRECT_GRADE) {
             !request.endAt.isBefore(request.startAt)
         } else {
@@ -648,6 +683,9 @@ class AdminExamService(
             targetYearIds = targetYears.map { it.id },
             startAt = exam.startAt,
             endAt = exam.endAt,
+            durationMinutes = exam.durationMinutes,
+            resourceUrl = exam.resourceUrl,
+            resourceLabel = exam.resourceLabel,
             status = resolveAdminExamStatus(exam.startAt, exam.endAt, now),
             resultsPublished = exam.resultsPublishedAt != null,
             resultsPublishedAt = exam.resultsPublishedAt,
@@ -779,7 +817,10 @@ class AdminExamService(
                 maxPossibleScore = row.getMaxPossibleScore(),
                 pendingManualQuestionsCount = pendingByAttemptId[row.getAttemptId()] ?: 0,
                 appFlavor = row.getAppFlavor(),
-                submissionReason = row.getSubmissionReason()
+                submissionReason = row.getSubmissionReason(),
+                examResourceUrl = exam.resourceUrl,
+                resourceLinkOpenedAt = row.getResourceLinkOpenedAt(),
+                resourceLinkCopiedAt = row.getResourceLinkCopiedAt()
             )
         }
 
@@ -1254,6 +1295,9 @@ class AdminExamService(
             isArchived = attempt.archivedAt != null,
             archivedAt = attempt.archivedAt,
             archivedByName = attempt.archivedBy?.displayName,
+            examResourceUrl = attempt.exam.resourceUrl,
+            resourceLinkOpenedAt = attempt.resourceLinkOpenedAt,
+            resourceLinkCopiedAt = attempt.resourceLinkCopiedAt,
             answers = answerDtos
         )
     }
@@ -1325,5 +1369,27 @@ class AdminExamService(
             now.isAfter(endAt) -> AdminExamStatus.ENDED
             else -> AdminExamStatus.ACTIVE
         }
+    }
+
+    private fun normalizeAndValidateResourceUrl(rawUrl: String?): String? {
+        val trimmed = rawUrl?.trim()?.ifEmpty { null } ?: return null
+        if (trimmed.length > MAX_RESOURCE_URL_LENGTH) {
+            throw ExamValidationException("error.exam.invalid_resource_url")
+        }
+        val uri = try {
+            URI(trimmed)
+        } catch (_: Exception) {
+            throw ExamValidationException("error.exam.invalid_resource_url")
+        }
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host
+        if ((scheme != "http" && scheme != "https") || host.isNullOrBlank()) {
+            throw ExamValidationException("error.exam.invalid_resource_url")
+        }
+        return trimmed
+    }
+
+    companion object {
+        private const val MAX_RESOURCE_URL_LENGTH = 2048
     }
 }

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import org.teEcclesia.exams.api.dto.request.RecordResourceInteractionRequest
 import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.api.dto.response.ExamMediaUploadResponse
 import org.teEcclesia.exams.api.dto.response.ExamSubmissionResponse
@@ -64,6 +65,16 @@ class StudentExamController(
         @Valid @RequestBody request: SubmitExamRequest
     ): ResponseEntity<ExamSubmissionResponse> {
         return ResponseEntity.ok(studentExamService.submitExam(userId, examId, request))
+    }
+
+    @PostMapping("/{examId}/resource-interaction")
+    fun recordResourceInteraction(
+        @AuthenticationPrincipal userId: UUID,
+        @PathVariable examId: Long,
+        @Valid @RequestBody request: RecordResourceInteractionRequest
+    ): ResponseEntity<Unit> {
+        studentExamService.recordResourceLinkInteraction(userId, examId, request)
+        return ResponseEntity.noContent().build()
     }
 
     @GetMapping("/{examId}/my-result")

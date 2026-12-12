@@ -171,6 +171,9 @@ class AdminExamServiceTest {
         every { projection.getShowQuestionPoints() } returns false
         every { projection.getStartAt() } returns now.minusSeconds(60)
         every { projection.getEndAt() } returns now.plusSeconds(3600)
+        every { projection.getDurationMinutes() } returns null
+        every { projection.getResourceUrl() } returns null
+        every { projection.getResourceLabel() } returns null
 
         val yearProj = mockk<ExamTargetYearProjection>()
         every { yearProj.getExamId() } returns 10L
@@ -260,7 +263,10 @@ class AdminExamServiceTest {
                 pinnedQuestions = emptyList(),
                 blockedUserIds = emptyList(),
                 minAttendancePercentage = null,
-                attendanceEventIds = emptyList()
+                attendanceEventIds = emptyList(),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
 
@@ -290,7 +296,10 @@ class AdminExamServiceTest {
                     pinnedQuestions = emptyList(),
                     blockedUserIds = emptyList(),
                     minAttendancePercentage = null,
-                    attendanceEventIds = emptyList()
+                    attendanceEventIds = emptyList(),
+                    durationMinutes = null,
+                    resourceUrl = null,
+                    resourceLabel = null
                 )
             )
         }
@@ -432,7 +441,10 @@ class AdminExamServiceTest {
                 pinnedQuestions = emptyList(),
                 blockedUserIds = emptyList(),
                 minAttendancePercentage = null,
-                attendanceEventIds = emptyList()
+                attendanceEventIds = emptyList(),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
 

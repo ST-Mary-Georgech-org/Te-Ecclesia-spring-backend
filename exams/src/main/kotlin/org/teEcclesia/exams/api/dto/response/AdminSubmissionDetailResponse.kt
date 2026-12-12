@@ -29,5 +29,8 @@ data class AdminSubmissionDetailResponse(
     val isArchived: Boolean,
     val archivedAt: Instant?,
     val archivedByName: String?,
+    val examResourceUrl: String?,
+    val resourceLinkOpenedAt: Instant?,
+    val resourceLinkCopiedAt: Instant?,
     val answers: List<AdminSubmissionAnswerDetailResponse>
 )

@@ -8,5 +8,7 @@ data class SubmitExamRequest(
     @field:Valid
     val answers: List<SubmitAnswerRequest>,
     val submissionReason: ExamSubmissionReason,
-    val submittedAt: Instant?
+    val submittedAt: Instant?,
+    val resourceLinkOpenedAt: Instant?,
+    val resourceLinkCopiedAt: Instant?
 )

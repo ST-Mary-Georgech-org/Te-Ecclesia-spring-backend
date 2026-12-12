@@ -58,6 +58,14 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    fun `handleInvalidRefreshToken returns 401 UNAUTHORIZED with resolved message`() {
+        val response = handler.handleInvalidRefreshToken(InvalidRefreshTokenException())
+        assertThat(response.statusCode).isEqualTo(HttpStatus.UNAUTHORIZED)
+        assertThat(response.body?.status).isEqualTo(HttpStatus.UNAUTHORIZED.value())
+        assertThat(response.body?.message).isNotEmpty()
+    }
+
+    @Test
     fun `handleUnauthorized returns Arabic forbidden message`() {
         val response = handler.handleUnauthorized(UnauthorizedException())
         assertThat(response.statusCode).isEqualTo(HttpStatus.FORBIDDEN)

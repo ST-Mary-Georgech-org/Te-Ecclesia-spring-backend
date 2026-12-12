@@ -61,6 +61,9 @@ interface ExamRepository : JpaRepository<Exam, Long> {
                    e.showQuestionPoints AS showQuestionPoints,
                    e.startAt AS startAt,
                    e.endAt AS endAt,
+                   e.durationMinutes AS durationMinutes,
+                   e.resourceUrl AS resourceUrl,
+                   e.resourceLabel AS resourceLabel,
                    e.resultsPublishedAt AS resultsPublishedAt
             FROM Exam e
             LEFT JOIN e.defaultTopic t

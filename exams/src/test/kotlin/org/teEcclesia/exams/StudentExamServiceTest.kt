@@ -16,6 +16,7 @@ import org.teEcclesia.exams.api.dto.request.SubmitExamRequest
 import org.teEcclesia.exams.engine.ExamAttemptSampler
 import org.teEcclesia.exams.engine.ExamAutoGrader
 import org.teEcclesia.exams.engine.ExamBlockEvaluator
+import org.teEcclesia.exams.engine.ExamDeadlineResolver
 import org.teEcclesia.exams.engine.ExamQuestionResponseMapper
 import org.teEcclesia.exams.engine.TextNormalizer
 import org.teEcclesia.exams.entity.Exam
@@ -115,6 +116,7 @@ class StudentExamServiceTest {
             userRepository = userRepository,
             eventAttendeeRepository = eventAttendeeRepository,
             examBlockEvaluator = blockEvaluator,
+            examDeadlineResolver = ExamDeadlineResolver(),
             examAttemptSampler = sampler,
             examAutoGrader = autoGrader,
             examQuestionResponseMapper = questionResponseMapper,
@@ -275,7 +277,9 @@ class StudentExamServiceTest {
                         SubmitAnswerRequest(1L, "Dup", null, null, null, null, null, null, null, null, null, null)
                     ),
                     submissionReason = ExamSubmissionReason.NORMAL,
-                    submittedAt = null
+                    submittedAt = null,
+                    resourceLinkOpenedAt = null,
+                    resourceLinkCopiedAt = null
                 )
             )
         }
@@ -320,7 +324,9 @@ class StudentExamServiceTest {
                     SubmitAnswerRequest(1L, null, true, null, null, null, null, null, null, null, null, null)
                 ),
                 submissionReason = ExamSubmissionReason.REPEATED_BACKGROUNDING,
-                submittedAt = null
+                submittedAt = null,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null
             )
         )
 
@@ -381,7 +387,9 @@ class StudentExamServiceTest {
                     SubmitAnswerRequest(1L, null, true, null, null, null, null, null, null, null, null, null)
                 ),
                 submissionReason = ExamSubmissionReason.TIME_EXPIRED,
-                submittedAt = clientSubmittedAt
+                submittedAt = clientSubmittedAt,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null
             )
         )
 
@@ -418,7 +426,9 @@ class StudentExamServiceTest {
                 SubmitExamRequest(
                     answers = emptyList(),
                     submissionReason = ExamSubmissionReason.REPEATED_APP_KILL,
-                    submittedAt = now.plusSeconds(300)
+                    submittedAt = now.plusSeconds(300),
+                    resourceLinkOpenedAt = null,
+                    resourceLinkCopiedAt = null
                 )
             )
         }

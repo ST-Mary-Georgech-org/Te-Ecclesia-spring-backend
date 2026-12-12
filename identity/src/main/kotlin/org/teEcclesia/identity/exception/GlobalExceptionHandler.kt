@@ -60,6 +60,13 @@ class GlobalExceptionHandler(
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error)
     }
 
+    @ExceptionHandler(InvalidRefreshTokenException::class)
+    fun handleInvalidRefreshToken(ex: InvalidRefreshTokenException): ResponseEntity<ErrorResponse> {
+        val message = resolveMessage(ex.message, "error.auth.invalid_refresh_token", "رمز التحديث غير صالح")
+        val error = ErrorResponse(message, HttpStatus.UNAUTHORIZED.value())
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(error)
+    }
+
     @ExceptionHandler(AccountBlockedException::class)
     fun handleAccountBlocked(ex: AccountBlockedException): ResponseEntity<ErrorResponse> {
         val message = resolveMessage(ex.message, "error.auth.account_banned", "تم حظر هذا الحساب")

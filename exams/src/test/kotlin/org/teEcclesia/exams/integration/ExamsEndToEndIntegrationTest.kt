@@ -333,7 +333,10 @@ class ExamsEndToEndIntegrationTest {
                 blockedUserIds = emptyList(),
                 minAttendancePercentage = null,
                 attendanceEventIds = emptyList(),
-                showQuestionPoints = true
+                showQuestionPoints = true,
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
         assertThat(createdExam.showQuestionPoints).isTrue()
@@ -383,7 +386,9 @@ class ExamsEndToEndIntegrationTest {
                     )
                 ),
                 submissionReason = ExamSubmissionReason.NORMAL,
-                submittedAt = null
+                submittedAt = null,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null
             )
         )
 
@@ -468,7 +473,10 @@ class ExamsEndToEndIntegrationTest {
                 pinnedQuestions = listOf(CreatePinnedQuestionRequest(audio.id, 4)),
                 blockedUserIds = emptyList(),
                 minAttendancePercentage = null,
-                attendanceEventIds = emptyList()
+                attendanceEventIds = emptyList(),
+                durationMinutes = null,
+                resourceUrl = null,
+                resourceLabel = null
             )
         )
         assertThat(updatedExam.title).isEqualTo("امتحان طقس شامل - محدث")
@@ -523,7 +531,13 @@ class ExamsEndToEndIntegrationTest {
         val forcedRes = studentExamService.submitExam(
             adultStudent.id,
             createdExam.id,
-            SubmitExamRequest(answers = emptyList(), submissionReason = ExamSubmissionReason.USER_BACK_EXIT, submittedAt = null)
+            SubmitExamRequest(
+                answers = emptyList(),
+                submissionReason = ExamSubmissionReason.USER_BACK_EXIT,
+                submittedAt = null,
+                resourceLinkOpenedAt = null,
+                resourceLinkCopiedAt = null
+            )
         )
         val forcedDetail = adminExamService.getSubmissionDetail(createdExam.id, forcedRes.attemptId)
         assertThat(forcedDetail.totalScore).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
