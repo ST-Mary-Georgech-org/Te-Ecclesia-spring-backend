@@ -379,4 +379,15 @@ interface MaterialRepository : JpaRepository<Material, Long> {
         @Param("searchPattern") searchPattern: String?,
         pageable: Pageable
     ): Page<MaterialStudentRowProjection>
+
+    @Query("""
+        SELECT m.id
+        FROM Material m
+        WHERE m.id IN :materialIds
+        AND m.status = :publishedStatus
+    """)
+    fun findActivePublishedMaterialIds(
+        @Param("materialIds") materialIds: Collection<Long>,
+        @Param("publishedStatus") publishedStatus: MaterialStatus
+    ): List<Long>
 }

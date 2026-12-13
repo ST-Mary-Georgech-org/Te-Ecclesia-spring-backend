@@ -168,8 +168,12 @@ class MaterialStudentServiceIntegrationTest {
 
         val sync = materialStudentService.offlineSync(
             student.id,
-            OfflineSyncRequest(attachmentIds = listOf(att1.id, att2.id, 999999L))
+            OfflineSyncRequest(
+                materialIds = listOf(m1.id, m2.id, 888888L),
+                attachmentIds = listOf(att1.id, att2.id, 999999L)
+            )
         )
+        assertThat(sync.removedMaterialIds).containsExactly(m2.id, 888888L)
         assertThat(sync.removedAttachmentIds).containsExactly(att2.id, 999999L)
 
         materialAdminService.deleteMaterial(admin.id, m1.id)

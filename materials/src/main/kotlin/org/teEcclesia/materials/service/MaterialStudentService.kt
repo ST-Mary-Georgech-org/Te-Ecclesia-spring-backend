@@ -404,15 +404,30 @@ class MaterialStudentService(
 
     @Transactional(readOnly = true)
     fun offlineSync(callerId: UUID, request: OfflineSyncRequest): OfflineSyncResponse {
-        val distinctIds = request.attachmentIds.distinct()
-        if (distinctIds.isEmpty()) {
-            return OfflineSyncResponse(removedAttachmentIds = emptyList())
+        val distinctMaterialIds = request.materialIds.distinct()
+        val removedMaterialIds = if (distinctMaterialIds.isEmpty()) {
+            emptyList()
+        } else {
+            val activeMaterialIds = materialRepository
+                .findActivePublishedMaterialIds(distinctMaterialIds, MaterialStatus.PUBLISHED)
+                .toSet()
+            distinctMaterialIds.filterNot { it in activeMaterialIds }
         }
-        val activeIds = materialAttachmentRepository
-            .findActivePublishedAttachmentIds(distinctIds, MaterialStatus.PUBLISHED)
-            .toSet()
-        val removedIds = distinctIds.filterNot { it in activeIds }
-        return OfflineSyncResponse(removedAttachmentIds = removedIds)
+
+        val distinctAttachmentIds = request.attachmentIds.distinct()
+        val removedAttachmentIds = if (distinctAttachmentIds.isEmpty()) {
+            emptyList()
+        } else {
+            val activeAttachmentIds = materialAttachmentRepository
+                .findActivePublishedAttachmentIds(distinctAttachmentIds, MaterialStatus.PUBLISHED)
+                .toSet()
+            distinctAttachmentIds.filterNot { it in activeAttachmentIds }
+        }
+
+        return OfflineSyncResponse(
+            removedMaterialIds = removedMaterialIds,
+            removedAttachmentIds = removedAttachmentIds
+        )
     }
 
     private fun requireReadablePublishedMaterial(callerId: UUID, materialId: Long): Material {
