@@ -55,6 +55,7 @@ class AdminExamManagersService(
                 email = row.getEmail(),
                 imageUrl = row.getImageUrl(),
                 canManageExams = row.getCanManageExams(),
+                canManageMaterials = row.getCanManageMaterials(),
                 canManageAllExamLevels = row.getCanManageAllExamLevels(),
                 responsibleDeaconsSchoolLevels = levelsByProfileId[row.getProfileId()].orEmpty()
                     .map { ExamManagerLevelSummaryResponse(id = it.getLevelId(), name = it.getLevelName()) }
@@ -88,12 +89,14 @@ class AdminExamManagersService(
             found
         }
 
+        val targetCanManageMaterials = request.canManageMaterials ?: profile.canManageMaterials
         val updated = profile.copy(
             canManageExams = request.canManageExams,
+            canManageMaterials = targetCanManageMaterials,
             canManageAllExamLevels = request.canManageAllExamLevels,
             responsibleDeaconsSchoolLevels = levels
         )
-        if (request.canManageExams && !request.canManageAllExamLevels && levels.isEmpty()) {
+        if ((request.canManageExams || targetCanManageMaterials) && !request.canManageAllExamLevels && levels.isEmpty()) {
             throw IllegalArgumentException("error.permission.exam_levels_required")
         }
         return khademProfileRepository.save(updated).toExamManagerResponse()

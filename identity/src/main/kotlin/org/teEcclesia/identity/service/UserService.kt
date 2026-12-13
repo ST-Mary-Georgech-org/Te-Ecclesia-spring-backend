@@ -766,6 +766,11 @@ class UserService(
                     } else {
                         currentKhadem.canManageExams
                     }
+                    val targetCanManageMaterials = if (isCallerAdmin) {
+                        adminKhademDto.canManageMaterials ?: currentKhadem.canManageMaterials
+                    } else {
+                        currentKhadem.canManageMaterials
+                    }
                     val targetCanManageAllExamLevels = if (isCallerAdmin) {
                         adminKhademDto.canManageAllExamLevels ?: currentKhadem.canManageAllExamLevels
                     } else {
@@ -778,7 +783,7 @@ class UserService(
                     } else {
                         currentKhadem.responsibleDeaconsSchoolLevels
                     }
-                    if (isCallerAdmin && targetCanManageExams && !targetCanManageAllExamLevels && targetResponsibleDeaconsLevels.isEmpty()) {
+                    if (isCallerAdmin && (targetCanManageExams || targetCanManageMaterials) && !targetCanManageAllExamLevels && targetResponsibleDeaconsLevels.isEmpty()) {
                         throw IllegalArgumentException("error.permission.exam_levels_required")
                     }
                     val updatedKhadem = currentKhadem.copy(
@@ -786,6 +791,7 @@ class UserService(
                         responsibleStages = responsibleStages.toMutableList(),
                         responsibleYears = responsibleYears.toMutableList(),
                         canManageExams = targetCanManageExams,
+                        canManageMaterials = targetCanManageMaterials,
                         canManageAllExamLevels = targetCanManageAllExamLevels,
                         responsibleDeaconsSchoolLevels = targetResponsibleDeaconsLevels.toMutableList()
                     )

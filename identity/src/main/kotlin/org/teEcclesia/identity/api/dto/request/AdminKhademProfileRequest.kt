@@ -5,6 +5,7 @@ data class AdminKhademProfileRequest(
     val responsibleStageIds: List<Long>? = emptyList(),
     val responsibleYearIds: List<Long>? = emptyList(),
     val canManageExams: Boolean?,
+    val canManageMaterials: Boolean? = null,
     val canManageAllExamLevels: Boolean?,
     val responsibleDeaconsSchoolLevelIds: List<Long>?
 )

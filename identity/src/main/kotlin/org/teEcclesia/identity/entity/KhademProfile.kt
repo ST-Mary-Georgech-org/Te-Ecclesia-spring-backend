@@ -58,6 +58,9 @@ data class KhademProfile(
     @Column(name = "can_manage_exams", nullable = false)
     val canManageExams: Boolean = false,
 
+    @Column(name = "can_manage_materials", nullable = false)
+    val canManageMaterials: Boolean = false,
+
     @Column(name = "can_manage_all_exam_levels", nullable = false)
     val canManageAllExamLevels: Boolean = false,
 

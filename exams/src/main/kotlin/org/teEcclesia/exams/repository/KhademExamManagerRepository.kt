@@ -27,13 +27,14 @@ interface KhademExamManagerRepository : JpaRepository<KhademProfile, Long> {
                    u.email AS email,
                    u.imageUrl AS imageUrl,
                    kp.canManageExams AS canManageExams,
+                   kp.canManageMaterials AS canManageMaterials,
                    kp.canManageAllExamLevels AS canManageAllExamLevels
             FROM KhademProfile kp
             JOIN kp.user u
             WHERE u.deleted = false
             AND u.status = :status
             AND u.role = :role
-            AND (:includeAllServants = true OR kp.canManageExams = true)
+            AND (:includeAllServants = true OR kp.canManageExams = true OR kp.canManageMaterials = true)
             AND (
                 :searchPattern IS NULL
                 OR LOWER(u.displayName) LIKE :searchPattern
@@ -49,7 +50,7 @@ interface KhademExamManagerRepository : JpaRepository<KhademProfile, Long> {
             WHERE u.deleted = false
             AND u.status = :status
             AND u.role = :role
-            AND (:includeAllServants = true OR kp.canManageExams = true)
+            AND (:includeAllServants = true OR kp.canManageExams = true OR kp.canManageMaterials = true)
             AND (
                 :searchPattern IS NULL
                 OR LOWER(u.displayName) LIKE :searchPattern

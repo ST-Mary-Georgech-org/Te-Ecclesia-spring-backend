@@ -12,6 +12,7 @@ data class ExamManagerResponse(
     val email: String?,
     val imageUrl: String?,
     val canManageExams: Boolean,
+    val canManageMaterials: Boolean,
     val canManageAllExamLevels: Boolean,
     val responsibleDeaconsSchoolLevels: List<ExamManagerLevelSummaryResponse>
 )
@@ -26,6 +27,7 @@ fun KhademProfile.toExamManagerResponse(): ExamManagerResponse {
         email = user.email,
         imageUrl = user.imageUrl,
         canManageExams = canManageExams,
+        canManageMaterials = canManageMaterials,
         canManageAllExamLevels = canManageAllExamLevels,
         responsibleDeaconsSchoolLevels = responsibleDeaconsSchoolLevels
             .sortedBy { it.name }
