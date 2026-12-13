@@ -66,6 +66,9 @@ class SecurityConfig(
                 ).permitAll()
                 it.requestMatchers("/api/v1/exams/admin/managers/**").hasRole("ADMIN")
                 it.requestMatchers("/api/v1/exams/admin/**").hasAnyRole("ADMIN", "KHADEM")
+                it.requestMatchers("/api/v1/materials/admin/storage/**").hasRole("ADMIN")
+                it.requestMatchers("/api/v1/materials/admin/**").hasAnyRole("ADMIN", "KHADEM")
+                it.requestMatchers("/api/v1/materials/**").authenticated()
                 it.requestMatchers(
                     "/api/v1/audit/**",
                     "/api/v1/admin/**",

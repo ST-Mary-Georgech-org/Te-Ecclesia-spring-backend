@@ -22,6 +22,15 @@ class ExamAuthorizationService(
 
     @Transactional(readOnly = true)
     fun requireAnyExamManagementAccess(callerId: UUID): ExamAccessScope {
+        return resolveManagementScope(callerId = callerId, allowMaterialsOnly = false)
+    }
+
+    @Transactional(readOnly = true)
+    fun requireAnyStudyManagementAccess(callerId: UUID): ExamAccessScope {
+        return resolveManagementScope(callerId = callerId, allowMaterialsOnly = true)
+    }
+
+    private fun resolveManagementScope(callerId: UUID, allowMaterialsOnly: Boolean): ExamAccessScope {
         val role = userRepository.findRoleById(callerId)
             ?: throw UnauthorizedException("error.permission.exams_access_denied")
 
@@ -34,7 +43,8 @@ class ExamAuthorizationService(
             UserRole.KHADEM -> {
                 val profile = khademProfileRepository.findWithExamPermissionsByUserId(callerId)
                     ?: throw UnauthorizedException("error.permission.exams_access_denied")
-                if (!profile.canManageExams) {
+                val hasPermission = profile.canManageExams || (allowMaterialsOnly && profile.canManageMaterials)
+                if (!hasPermission) {
                     throw UnauthorizedException("error.permission.exams_access_denied")
                 }
                 if (profile.canManageAllExamLevels) {
@@ -62,6 +72,15 @@ class ExamAuthorizationService(
     @Transactional(readOnly = true)
     fun requireLevelAccess(callerId: UUID, levelId: Long): ExamAccessScope {
         val scope = requireAnyExamManagementAccess(callerId)
+        if (!scope.isFullAccess && levelId !in scope.allowedLevelIds) {
+            throw UnauthorizedException("error.permission.exams_access_denied")
+        }
+        return scope
+    }
+
+    @Transactional(readOnly = true)
+    fun requireStudyLevelAccess(callerId: UUID, levelId: Long): ExamAccessScope {
+        val scope = requireAnyStudyManagementAccess(callerId)
         if (!scope.isFullAccess && levelId !in scope.allowedLevelIds) {
             throw UnauthorizedException("error.permission.exams_access_denied")
         }

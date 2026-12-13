@@ -61,6 +61,7 @@ interface UserProfileProjection {
     fun getKhademProfileId(): Long?
     fun getKhademCanApproveRequests(): Boolean?
     fun getKhademCanManageExams(): Boolean?
+    fun getKhademCanManageMaterials(): Boolean?
     fun getKhademCanManageAllExamLevels(): Boolean?
     fun getKhademStageId(): Long?
     fun getKhademStageNameAr(): String?
@@ -152,6 +153,7 @@ interface KhademProfileProjection {
     fun getEducationalYear(): YearLookupProjection?
     fun getCanApproveRequests(): Boolean
     fun getCanManageExams(): Boolean
+    fun getCanManageMaterials(): Boolean
     fun getCanManageAllExamLevels(): Boolean
     fun getResponsibleStages(): List<StageLookupProjection>
     fun getResponsibleYears(): List<YearLookupProjection>

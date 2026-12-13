@@ -17,6 +17,7 @@ dependencies {
 	implementation(projects.i18n)
 	implementation(projects.audit)
 	implementation(projects.exams)
+	implementation(projects.materials)
 	implementation("org.springframework.boot:spring-boot-starter-web")
 	implementation("org.springframework.boot:spring-boot-starter-data-jpa")
 	implementation("org.springframework.boot:spring-boot-starter-flyway")

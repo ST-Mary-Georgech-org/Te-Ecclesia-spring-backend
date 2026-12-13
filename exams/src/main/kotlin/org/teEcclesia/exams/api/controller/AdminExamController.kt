@@ -63,7 +63,7 @@ class AdminExamController(
         @AuthenticationPrincipal callerId: UUID,
         pageable: Pageable
     ): ResponseEntity<Page<DeaconsSchoolLevelExamCountResponse>> {
-        val scope = examAuthorizationService.requireAnyExamManagementAccess(callerId)
+        val scope = examAuthorizationService.requireAnyStudyManagementAccess(callerId)
         return ResponseEntity.ok(adminExamService.getLevelsWithExamCount(pageable, scope))
     }
 
@@ -73,7 +73,7 @@ class AdminExamController(
         @PathVariable levelId: Long,
         pageable: Pageable
     ): ResponseEntity<Page<AdminExamSummaryResponse>> {
-        examAuthorizationService.requireLevelAccess(callerId, levelId)
+        examAuthorizationService.requireStudyLevelAccess(callerId, levelId)
         return ResponseEntity.ok(adminExamService.getExamsByLevel(levelId, pageable))
     }
 

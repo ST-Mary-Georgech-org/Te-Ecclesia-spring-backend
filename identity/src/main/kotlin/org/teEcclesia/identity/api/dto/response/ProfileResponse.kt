@@ -134,6 +134,7 @@ fun User.toProfileResponse(
                     LookupResponse(year.id, yName, whatsAppLink = year.whatsAppLink)
                 },
                 canManageExams = it.canManageExams,
+                canManageMaterials = it.canManageMaterials,
                 canManageAllExamLevels = it.canManageAllExamLevels,
                 responsibleDeaconsSchoolLevels = it.responsibleDeaconsSchoolLevels.map { level ->
                     LookupResponse(level.id, level.name, whatsAppLink = null)
@@ -263,6 +264,7 @@ fun UserProfileProjection.toProfileResponse(
                 responsibleStages = responsibleStagesByKhademId[khId] ?: emptyList(),
                 responsibleYears = responsibleYearsByKhademId[khId] ?: emptyList(),
                 canManageExams = getKhademCanManageExams() ?: false,
+                canManageMaterials = getKhademCanManageMaterials() ?: false,
                 canManageAllExamLevels = getKhademCanManageAllExamLevels() ?: false,
                 responsibleDeaconsSchoolLevels = responsibleDeaconsLevelsByKhademId[khId] ?: emptyList()
             )
@@ -396,6 +398,7 @@ private fun KhademProfileProjection.toKhademProfileResponse(lang: String): Khade
         responsibleStages = getResponsibleStages().map { it.toLookupResponse(lang) },
         responsibleYears = getResponsibleYears().map { it.toLookupResponse(lang) },
         canManageExams = getCanManageExams(),
+        canManageMaterials = getCanManageMaterials(),
         canManageAllExamLevels = getCanManageAllExamLevels(),
         responsibleDeaconsSchoolLevels = getResponsibleDeaconsSchoolLevels().map { it.toLookupResponse() }
     )

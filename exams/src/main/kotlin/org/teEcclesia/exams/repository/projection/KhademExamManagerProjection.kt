@@ -15,5 +15,6 @@ interface KhademExamManagerProjection {
     fun getEmail(): String?
     fun getImageUrl(): String?
     fun getCanManageExams(): Boolean
+    fun getCanManageMaterials(): Boolean
     fun getCanManageAllExamLevels(): Boolean
 }

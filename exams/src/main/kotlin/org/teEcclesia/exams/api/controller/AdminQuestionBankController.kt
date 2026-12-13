@@ -53,7 +53,7 @@ class AdminQuestionBankController(
         @AuthenticationPrincipal callerId: UUID,
         @PathVariable levelId: Long
     ): ResponseEntity<List<QuestionTopicResponse>> {
-        examAuthorizationService.requireLevelAccess(callerId, levelId)
+        examAuthorizationService.requireStudyLevelAccess(callerId, levelId)
         return ResponseEntity.ok(adminQuestionBankService.getTopics(levelId))
     }
 
