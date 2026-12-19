@@ -30,7 +30,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 21
-          cache: gradle
+      - uses: gradle/actions/setup-gradle@v4
 
       - run: chmod +x gradlew
 
@@ -61,7 +61,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 21
-          cache: gradle
+      - uses: gradle/actions/setup-gradle@v4
 
       - run: chmod +x gradlew
 
