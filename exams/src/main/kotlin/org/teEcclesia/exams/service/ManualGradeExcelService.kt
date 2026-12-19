@@ -1,14 +1,20 @@
 package org.teEcclesia.exams.service
 
+import org.apache.poi.common.usermodel.HyperlinkType
 import org.apache.poi.ss.usermodel.BorderStyle
 import org.apache.poi.ss.usermodel.Cell
+import org.apache.poi.ss.usermodel.CellStyle
 import org.apache.poi.ss.usermodel.CellType
+import org.apache.poi.ss.usermodel.CreationHelper
 import org.apache.poi.ss.usermodel.DataFormatter
 import org.apache.poi.ss.usermodel.FillPatternType
+import org.apache.poi.ss.usermodel.Font
 import org.apache.poi.ss.usermodel.HorizontalAlignment
 import org.apache.poi.ss.usermodel.IndexedColors
 import org.apache.poi.ss.usermodel.Row
+import org.apache.poi.ss.usermodel.SheetVisibility
 import org.apache.poi.ss.usermodel.VerticalAlignment
+import org.apache.poi.ss.usermodel.Workbook
 import org.apache.poi.ss.usermodel.WorkbookFactory
 import org.apache.poi.ss.util.CellRangeAddress
 import org.apache.poi.xssf.streaming.SXSSFWorkbook
@@ -29,32 +35,41 @@ import org.teEcclesia.exams.entity.enums.ExamAttemptStatus
 import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.ManualGradingExportScope
+import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import org.teEcclesia.exams.exception.ExamNotFoundException
 import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.repository.ExamAnswerRepository
+import org.teEcclesia.exams.repository.ExamAnswerSelectionRepository
 import org.teEcclesia.exams.repository.ExamAttemptRepository
 import org.teEcclesia.exams.repository.ExamGradingLogItemRepository
 import org.teEcclesia.exams.repository.ExamGradingLogRepository
 import org.teEcclesia.exams.repository.ExamRepository
+import org.teEcclesia.exams.repository.projection.AnswerBlankSelectionProjection
 import org.teEcclesia.exams.repository.projection.ManualGradingExportRowProjection
+import org.teEcclesia.exams.util.ExamDurationFormatter
 import org.teEcclesia.i18n.I18nService
 import org.teEcclesia.identity.repository.UserRepository
+import org.teEcclesia.storage.service.ExamMediaStorageService
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 @Service
 class ManualGradeExcelService(
     private val examRepository: ExamRepository,
     private val examAnswerRepository: ExamAnswerRepository,
+    private val examAnswerSelectionRepository: ExamAnswerSelectionRepository,
     private val examAttemptRepository: ExamAttemptRepository,
     private val examGradingLogRepository: ExamGradingLogRepository,
     private val examGradingLogItemRepository: ExamGradingLogItemRepository,
     private val userRepository: UserRepository,
+    private val examMediaStorageService: ExamMediaStorageService,
     private val i18nService: I18nService
 ) {
 
@@ -78,6 +93,7 @@ class ManualGradeExcelService(
 
         val workbook = SXSSFWorkbook(100)
         try {
+            val creationHelper = workbook.creationHelper
             val sheet = workbook.createSheet(SHEET_NAME)
             sheet.isRightToLeft = true
 
@@ -114,6 +130,17 @@ class ManualGradeExcelService(
                 verticalAlignment = VerticalAlignment.TOP
             }
 
+            val linkCellStyle = workbook.createCellStyle().apply {
+                wrapText = true
+                verticalAlignment = VerticalAlignment.TOP
+                setFont(
+                    workbook.createFont().apply {
+                        underline = Font.U_SINGLE
+                        color = IndexedColors.BLUE.index
+                    }
+                )
+            }
+
             val scoreInputStyle = workbook.createCellStyle().apply {
                 fillForegroundColor = IndexedColors.LIGHT_GREEN.index
                 fillPattern = FillPatternType.SOLID_FOREGROUND
@@ -130,14 +157,21 @@ class ManualGradeExcelService(
                 "كود الطالب (Student Code)",
                 "اسم الطالب (Student Name)",
                 "السنة الدراسية (Year)",
+                "وقت فتح الامتحان (Started At)",
+                "وقت التسليم (Submitted At)",
+                "الوقت المنقضي (Duration)",
                 "رقم السؤال (Question #)",
                 "الموضوع / الدرس (Topic / Lesson)",
                 "نوع السؤال (Question Type)",
+                "مستوى الصعوبة (Difficulty)",
                 "نص السؤال (Question Text)",
+                "تلميح السؤال (Hint)",
                 "صورة السؤال (Question Image)",
                 "إجابة الطالب (Student Answer)",
+                "مرفق الطالب (Attachment)",
                 "الدرجة العظمى (Max Score)",
                 "حالة التصحيح (Status)",
+                "ملاحظات المصحح (Feedback)",
                 "الدرجة المستحقة (Earned Score)"
             )
 
@@ -156,8 +190,18 @@ class ManualGradeExcelService(
                     examId = examId,
                     submittedStatus = ExamAttemptStatus.SUBMITTED,
                     statuses = statuses,
+                    autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
                     pageable = PageRequest.of(pageNumber, PAGE_CHUNK_SIZE)
                 )
+                val fillBlankAnswerIds = page.content
+                    .filter { it.getQuestionType() == QuestionType.FILL_IN_THE_BLANK }
+                    .map { it.getAnswerId() }
+                val blanksByAnswerId = if (fillBlankAnswerIds.isEmpty()) {
+                    emptyMap()
+                } else {
+                    examAnswerSelectionRepository.findBlankSelectionsByAnswerIdIn(fillBlankAnswerIds)
+                        .groupBy { it.getAnswerId() }
+                }
                 for (item in page.content) {
                     if (rowIndex > MAX_EXPORT_ROWS) break
                     val row = sheet.createRow(rowIndex++)
@@ -165,22 +209,59 @@ class ManualGradeExcelService(
                     row.createCell(1).setCellValue(item.getStudentCode().orEmpty())
                     row.createCell(2).setCellValue(item.getStudentName())
                     row.createCell(3).setCellValue(item.getDeaconsYearName().orEmpty())
-                    row.createCell(4).setCellValue(item.getQuestionOrder().toDouble())
-                    row.createCell(5).setCellValue(formatTopicAndLesson(item))
-                    row.createCell(6).setCellValue(formatQuestionType(item.getQuestionType()))
+                    row.createCell(4).setCellValue(DATE_TIME_FORMATTER.format(item.getStartedAt()))
+                    row.createCell(5).setCellValue(
+                        item.getSubmittedAt()?.let(DATE_TIME_FORMATTER::format).orEmpty()
+                    )
+                    row.createCell(6).setCellValue(
+                        ExamDurationFormatter.formatElapsedDuration(item.getStartedAt(), item.getSubmittedAt())
+                    )
+                    row.createCell(7).setCellValue(item.getQuestionOrder().toDouble())
+                    row.createCell(8).setCellValue(formatTopicAndLesson(item))
+                    row.createCell(9).setCellValue(formatQuestionType(item.getQuestionType()))
+                    row.createCell(10).setCellValue(formatDifficulty(item.getDifficulty()))
 
-                    val questionCell = row.createCell(7)
+                    val questionCell = row.createCell(11)
                     questionCell.setCellValue(item.getQuestionText())
                     questionCell.cellStyle = wrapCellStyle
 
-                    row.createCell(8).setCellValue(item.getQuestionImageUrl().orEmpty())
+                    val hintCell = row.createCell(12)
+                    hintCell.setCellValue(item.getQuestionHint().orEmpty())
+                    hintCell.cellStyle = wrapCellStyle
 
-                    val answerCell = row.createCell(9)
-                    answerCell.setCellValue(formatStudentAnswer(item))
+                    val resolvedQuestionImageUrl = examMediaStorageService.toPublicUrl(item.getQuestionImageUrl())
+                    writeHyperlinkCell(
+                        cell = row.createCell(13),
+                        url = resolvedQuestionImageUrl,
+                        label = resolvedQuestionImageUrl?.let { "عرض صورة السؤال" },
+                        creationHelper = creationHelper,
+                        linkStyle = linkCellStyle
+                    )
+
+                    val answerCell = row.createCell(14)
+                    val formattedAnswer = if (item.getQuestionType() == QuestionType.FILL_IN_THE_BLANK) {
+                        formatBlankSelections(blanksByAnswerId[item.getAnswerId()].orEmpty())
+                    } else {
+                        item.getAnswerText()?.trim().orEmpty()
+                    }
+                    answerCell.setCellValue(formattedAnswer)
                     answerCell.cellStyle = wrapCellStyle
 
-                    row.createCell(10).setCellValue(item.getScaledPoints().toDouble())
-                    row.createCell(11).setCellValue(formatGradingStatus(item.getGradingStatus()))
+                    val resolvedFileUrl = examMediaStorageService.toPublicUrl(item.getFileUrl())
+                    writeHyperlinkCell(
+                        cell = row.createCell(15),
+                        url = resolvedFileUrl,
+                        label = formatAttachmentLabel(item, resolvedFileUrl),
+                        creationHelper = creationHelper,
+                        linkStyle = linkCellStyle
+                    )
+
+                    row.createCell(16).setCellValue(item.getScaledPoints().toDouble())
+                    row.createCell(17).setCellValue(formatGradingStatus(item.getGradingStatus()))
+
+                    val feedbackCell = row.createCell(FEEDBACK_COLUMN_INDEX)
+                    feedbackCell.setCellValue(item.getGraderFeedback().orEmpty())
+                    feedbackCell.cellStyle = wrapCellStyle
 
                     val scoreCell = row.createCell(SCORE_COLUMN_INDEX)
                     scoreCell.cellStyle = scoreInputStyle
@@ -195,7 +276,7 @@ class ManualGradeExcelService(
             sheet.setAutoFilter(CellRangeAddress(0, maxOf(rowIndex - 1, 1), 0, SCORE_COLUMN_INDEX))
 
             val columnWidths = listOf(
-                14, 16, 26, 18, 12, 26, 22, 48, 32, 52, 16, 22, 22
+                14, 16, 26, 18, 20, 20, 26, 12, 26, 22, 16, 48, 30, 24, 52, 34, 16, 22, 34, 22
             )
             columnWidths.forEachIndexed { index, width ->
                 sheet.setColumnWidth(index, width * 256)
@@ -208,13 +289,19 @@ class ManualGradeExcelService(
                 "1. لا تقم بتعديل عمود answer_id (العمود الأول) لأنه يُستخدم لربط كل درجة بإجابة الطالب تلقائياً عند إعادة الرفع.",
                 "2. اكتب الدرجة المستحقة في العمود الأخير (الدرجة المستحقة / Earned Score) بحيث تكون بين 0 والدرجة العظمى للسؤال (بحد أقصى رقمين عشريين).",
                 "3. يمكنك ترك خانة الدرجة فارغة لأي صف لم تقم بتصحيحه بعد، وسيتم تجاهله تلقائياً عند الرفع (يمكن التصحيح والرفع على دفعات).",
-                "4. إذا كان السؤال يحتوي على ملف أو تسجيل صوتي، ستجد الرابط في عمود إجابة الطالب.",
+                "4. يمكنك الضغط مباشرة على خلايا (صورة السؤال) أو (مرفق الطالب) لفتح الصورة أو الملف أو التسجيل الصوتي في المتصفح.",
                 "5. Do not edit the answer_id column (Column 1). Enter scores in the last column (0 to Max Score, max 2 decimal places). Blank score rows are skipped automatically."
             )
             instructions.forEachIndexed { index, line ->
                 instructionsSheet.createRow(index).createCell(0).setCellValue(line)
             }
             instructionsSheet.setColumnWidth(0, 95 * 256)
+
+            val metaSheet = workbook.createSheet(META_SHEET_NAME)
+            val metaRow = metaSheet.createRow(0)
+            metaRow.createCell(0).setCellValue(META_EXAM_ID_KEY)
+            metaRow.createCell(1).setCellValue(examId.toDouble())
+            workbook.setSheetVisibility(workbook.getSheetIndex(metaSheet), SheetVisibility.VERY_HIDDEN)
 
             val output = ByteArrayOutputStream()
             workbook.write(output)
@@ -239,12 +326,33 @@ class ManualGradeExcelService(
 
         file.inputStream.use { inputStream ->
             WorkbookFactory.create(inputStream).use { workbook ->
+                validateWorkbookExamId(workbook, examId, formatter)
                 val sheet = workbook.getSheet(SHEET_NAME) ?: workbook.getSheetAt(0)
+                val headerRow = sheet.getRow(0)
+                val answerIdColIndex = resolveColumnIndex(
+                    headerRow = headerRow,
+                    formatter = formatter,
+                    matchers = listOf("answer_id"),
+                    fallbackIndex = ANSWER_ID_COLUMN_INDEX
+                )
+                val feedbackColIndex = findOptionalColumnIndex(
+                    headerRow = headerRow,
+                    formatter = formatter,
+                    matchers = listOf("feedback", "ملاحظات")
+                )
+                val scoreColIndex = resolveColumnIndex(
+                    headerRow = headerRow,
+                    formatter = formatter,
+                    matchers = listOf("earned score", "الدرجة المستحقة"),
+                    fallbackIndex = headerRow?.lastCellNum?.toInt()?.minus(1)?.takeIf { it >= 0 } ?: SCORE_COLUMN_INDEX
+                )
                 val lastRowNum = sheet.lastRowNum
                 for (r in 1..lastRowNum) {
                     val row = sheet.getRow(r) ?: continue
-                    val rawAnswerId = readCellText(row, ANSWER_ID_COLUMN_INDEX, formatter).trim()
-                    val rawScore = readCellText(row, SCORE_COLUMN_INDEX, formatter).trim()
+                    val rawAnswerId = readCellText(row, answerIdColIndex, formatter).trim()
+                    val rawScore = readCellText(row, scoreColIndex, formatter).trim()
+                    val rawFeedback = feedbackColIndex
+                        ?.let { readCellText(row, it, formatter).trim().ifEmpty { null } }
 
                     if (rawScore.isBlank()) {
                         if (rawAnswerId.isNotBlank()) {
@@ -263,7 +371,8 @@ class ManualGradeExcelService(
                             rowNumber = r + 1,
                             rawAnswerId = rawAnswerId,
                             answerId = parsedAnswerId,
-                            rawScore = rawScore
+                            rawScore = rawScore,
+                            feedback = rawFeedback
                         )
                     )
                 }
@@ -276,6 +385,15 @@ class ManualGradeExcelService(
         } else {
             examAnswerRepository.findDetailedByIdInAndAttemptExamId(answerIds, examId)
                 .associateBy { it.id }
+        }
+        val fillBlankPreviewIds = answersById.values
+            .filter { it.question.questionType == QuestionType.FILL_IN_THE_BLANK }
+            .map { it.id }
+        val previewBlanksByAnswerId = if (fillBlankPreviewIds.isEmpty()) {
+            emptyMap()
+        } else {
+            examAnswerSelectionRepository.findBlankSelectionsByAnswerIdIn(fillBlankPreviewIds)
+                .groupBy { it.getAnswerId() }
         }
 
         val seenAnswerIds = mutableSetOf<Long>()
@@ -324,14 +442,19 @@ class ManualGradeExcelService(
 
             if (errors.isEmpty() && answer != null && normalizedScore != null) {
                 val currentEarned = answer.earnedPoints
-                if (answer.gradingStatus == AnswerGradingStatus.MANUALLY_GRADED &&
+                val currentFeedback = answer.graderFeedback?.trim()?.ifEmpty { null }
+                val scoreUnchanged = answer.gradingStatus == AnswerGradingStatus.MANUALLY_GRADED &&
                     currentEarned != null &&
                     currentEarned.compareTo(normalizedScore) == 0
-                ) {
+                val feedbackUnchanged = currentFeedback == parsed.feedback
+                if (scoreUnchanged && feedbackUnchanged) {
                     unchangedCount++
                     continue
                 }
-                if (answer.gradingStatus == AnswerGradingStatus.MANUALLY_GRADED && currentEarned != null) {
+                if (answer.gradingStatus == AnswerGradingStatus.MANUALLY_GRADED &&
+                    currentEarned != null &&
+                    !scoreUnchanged
+                ) {
                     overwriteWarningCount++
                     warnings.add(
                         i18nService.getMessage(
@@ -347,13 +470,17 @@ class ManualGradeExcelService(
                     rowNumber = parsed.rowNumber,
                     answerId = parsed.answerId,
                     studentCode = answer?.attempt?.user?.code,
-                    studentName = answer?.attempt?.user?.displayName,
+                    studentName = answer?.attempt?.user?.fullName,
                     questionOrder = answer?.attemptQuestion?.questionOrder,
                     questionText = answer?.question?.questionText?.take(PREVIEW_TEXT_LIMIT),
-                    answerPreview = answer?.let(::formatAnswerPreview),
+                    answerPreview = answer?.let { ans ->
+                        formatAnswerPreview(ans, previewBlanksByAnswerId[ans.id].orEmpty())
+                    },
                     maxPoints = answer?.attemptQuestion?.scaledPoints,
                     currentEarnedPoints = answer?.earnedPoints,
                     newEarnedPoints = normalizedScore,
+                    currentFeedback = answer?.graderFeedback,
+                    newFeedback = parsed.feedback,
                     valid = errors.isEmpty(),
                     errors = errors,
                     warnings = warnings
@@ -416,10 +543,13 @@ class ManualGradeExcelService(
             }
 
             val normalizedPoints = gradeReq.earnedPoints.setScale(2, RoundingMode.HALF_UP)
+            val normalizedFeedback = gradeReq.feedback?.trim()?.ifEmpty { null }
             val existingEarned = existing.earnedPoints
+            val existingFeedback = existing.graderFeedback?.trim()?.ifEmpty { null }
             if (existing.gradingStatus == AnswerGradingStatus.MANUALLY_GRADED &&
                 existingEarned != null &&
-                existingEarned.compareTo(normalizedPoints) == 0
+                existingEarned.compareTo(normalizedPoints) == 0 &&
+                existingFeedback == normalizedFeedback
             ) {
                 skippedUnchangedCount++
                 continue
@@ -428,7 +558,8 @@ class ManualGradeExcelService(
             val updated = existing.copy(
                 gradingStatus = AnswerGradingStatus.MANUALLY_GRADED,
                 isCorrect = normalizedPoints.compareTo(maxPoints) == 0,
-                earnedPoints = normalizedPoints
+                earnedPoints = normalizedPoints,
+                graderFeedback = normalizedFeedback
             )
             updatedAnswersByAttemptId
                 .getOrPut(existing.attempt.id) { mutableListOf() }
@@ -524,6 +655,49 @@ class ManualGradeExcelService(
             fullyGradedAttemptsCount = fullyGradedCount,
             skippedUnchangedCount = skippedUnchangedCount
         )
+    }
+
+    private fun writeHyperlinkCell(
+        cell: Cell,
+        url: String?,
+        label: String?,
+        creationHelper: CreationHelper,
+        linkStyle: CellStyle
+    ) {
+        if (url.isNullOrBlank()) {
+            cell.setCellValue("")
+            return
+        }
+        cell.setCellValue(label?.takeIf { it.isNotBlank() } ?: url)
+        val hyperlink = creationHelper.createHyperlink(HyperlinkType.URL)
+        hyperlink.address = url
+        cell.hyperlink = hyperlink
+        cell.cellStyle = linkStyle
+    }
+
+    private fun resolveColumnIndex(
+        headerRow: Row?,
+        formatter: DataFormatter,
+        matchers: List<String>,
+        fallbackIndex: Int
+    ): Int {
+        return findOptionalColumnIndex(headerRow, formatter, matchers) ?: fallbackIndex
+    }
+
+    private fun findOptionalColumnIndex(
+        headerRow: Row?,
+        formatter: DataFormatter,
+        matchers: List<String>
+    ): Int? {
+        if (headerRow == null) return null
+        val lastCell = headerRow.lastCellNum.toInt()
+        for (idx in 0 until lastCell) {
+            val text = readCellText(headerRow, idx, formatter).trim().lowercase()
+            if (matchers.any { text.contains(it) }) {
+                return idx
+            }
+        }
+        return null
     }
 
     private fun calculateAttemptScores(answers: List<ExamAnswer>): AttemptScoreSummary {
@@ -626,9 +800,26 @@ class ManualGradeExcelService(
         return when (type) {
             QuestionType.ESSAY -> "مقالي (Essay)"
             QuestionType.SHORT_ANSWER -> "إجابة قصيرة (Short Answer)"
+            QuestionType.FILL_IN_THE_BLANK -> "أكمل الفراغ (Fill in the Blank)"
             QuestionType.FILE_UPLOAD -> "رفع ملف (File Upload)"
             QuestionType.AUDIO_RECORDING -> "تسجيل صوتي (Audio)"
             else -> type.name
+        }
+    }
+
+    private fun formatBlankSelections(selections: List<AnswerBlankSelectionProjection>): String {
+        return selections.mapNotNull { sel ->
+            val text = sel.getBlankText()?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            val index = sel.getBlankIndex()
+            if (index != null) "($index) $text" else text
+        }.joinToString("\n")
+    }
+
+    private fun formatDifficulty(difficulty: QuestionDifficulty): String {
+        return when (difficulty) {
+            QuestionDifficulty.EASY -> "سهل (Easy)"
+            QuestionDifficulty.MEDIUM -> "متوسط (Medium)"
+            QuestionDifficulty.HARD -> "صعب (Hard)"
         }
     }
 
@@ -640,31 +831,35 @@ class ManualGradeExcelService(
         }
     }
 
-    private fun formatStudentAnswer(item: ManualGradingExportRowProjection): String {
-        val parts = mutableListOf<String>()
-        val text = item.getAnswerText()?.trim()
-        if (!text.isNullOrEmpty()) {
-            parts.add(text)
-        }
-        val fileUrl = item.getFileUrl()?.trim()
-        if (!fileUrl.isNullOrEmpty()) {
-            val fileLabel = buildString {
-                val fileName = item.getFileName()?.trim()
-                if (!fileName.isNullOrEmpty()) {
-                    append(fileName)
-                    append(" - ")
-                }
-                item.getAudioDurationSeconds()?.let { seconds ->
-                    append("(${seconds}s) ")
-                }
-                append(fileUrl)
+    private fun formatAttachmentLabel(
+        item: ManualGradingExportRowProjection,
+        resolvedUrl: String?
+    ): String? {
+        if (resolvedUrl.isNullOrBlank()) return null
+        val fileName = item.getFileName()?.trim()
+        val duration = item.getAudioDurationSeconds()
+        return buildString {
+            if (!fileName.isNullOrEmpty()) {
+                append(fileName)
+            } else {
+                append("فتح المرفق")
             }
-            parts.add(fileLabel)
+            if (duration != null) {
+                append(" (${duration}s)")
+            }
         }
-        return parts.joinToString("\n")
     }
 
-    private fun formatAnswerPreview(answer: ExamAnswer): String? {
+    private fun formatAnswerPreview(
+        answer: ExamAnswer,
+        blankSelections: List<AnswerBlankSelectionProjection>
+    ): String? {
+        if (answer.question.questionType == QuestionType.FILL_IN_THE_BLANK) {
+            val formatted = formatBlankSelections(blankSelections).replace("\n", " | ")
+            if (formatted.isNotEmpty()) {
+                return formatted.take(PREVIEW_TEXT_LIMIT)
+            }
+        }
         val text = answer.answerText?.trim()
         if (!text.isNullOrEmpty()) {
             return text.take(PREVIEW_TEXT_LIMIT)
@@ -673,7 +868,27 @@ class ManualGradeExcelService(
         if (!fileName.isNullOrEmpty()) {
             return fileName.take(PREVIEW_TEXT_LIMIT)
         }
-        return answer.fileUrl?.trim()?.take(PREVIEW_TEXT_LIMIT)
+        return examMediaStorageService.toPublicUrl(answer.fileUrl)?.take(PREVIEW_TEXT_LIMIT)
+    }
+
+    private fun validateWorkbookExamId(
+        workbook: Workbook,
+        expectedExamId: Long,
+        formatter: DataFormatter
+    ) {
+        val metaSheet = workbook.getSheet(META_SHEET_NAME) ?: return
+        for (r in 0..metaSheet.lastRowNum) {
+            val row = metaSheet.getRow(r) ?: continue
+            val key = readCellText(row, 0, formatter).trim()
+            if (key.equals(META_EXAM_ID_KEY, ignoreCase = true)) {
+                val rawExamId = readCellText(row, 1, formatter).trim()
+                val exportedExamId = parsePositiveLong(rawExamId)
+                if (exportedExamId != null && exportedExamId != expectedExamId) {
+                    throw ExamValidationException("error.exam.manual_grade_wrong_exam")
+                }
+                return
+            }
+        }
     }
 
     private fun formatDecimal(value: BigDecimal): String {
@@ -683,12 +898,17 @@ class ManualGradeExcelService(
     companion object {
         private const val SHEET_NAME = "Manual Grading"
         private const val INSTRUCTIONS_SHEET_NAME = "Instructions"
+        private const val META_SHEET_NAME = "_meta"
+        private const val META_EXAM_ID_KEY = "exam_id"
         private const val ANSWER_ID_COLUMN_INDEX = 0
-        private const val SCORE_COLUMN_INDEX = 12
+        private const val FEEDBACK_COLUMN_INDEX = 18
+        private const val SCORE_COLUMN_INDEX = 19
         private const val MAX_FILE_SIZE_BYTES = 5L * 1024L * 1024L
         private const val MAX_IMPORT_ROWS = 5000
         private const val MAX_EXPORT_ROWS = 50000
         private const val PAGE_CHUNK_SIZE = 500
         private const val PREVIEW_TEXT_LIMIT = 140
+        private val DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+            .withZone(ZoneId.of("Africa/Cairo"))
     }
 }

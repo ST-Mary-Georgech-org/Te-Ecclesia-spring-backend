@@ -753,43 +753,21 @@ class UserService(
                 user = user.copy(khademProfile = updatedKhadem)
             }
             updateData.adminKhademProfile?.let { adminKhademDto ->
-                val responsibleStages = adminKhademDto.responsibleStageIds?.takeIf { it.isNotEmpty() }?.let {
-                    educationalStageRepository.findAllById(it)
-                } ?: emptyList()
-                val responsibleYears = adminKhademDto.responsibleYearIds?.takeIf { it.isNotEmpty() }?.let {
-                    educationalYearRepository.findAllById(it)
-                } ?: emptyList()
                 val currentKhadem = user.khademProfile
-                if (currentKhadem != null) {
-                    val targetCanManageExams = if (isCallerAdmin) {
-                        adminKhademDto.canManageExams ?: currentKhadem.canManageExams
+                if (isCallerAdmin && currentKhadem != null) {
+                    val targetCanManageExams = adminKhademDto.canManageExams
+                    // TODO: Use adminKhademDto.canManageMaterials directly once it becomes non-nullable.
+                    val targetCanManageMaterials = adminKhademDto.canManageMaterials ?: currentKhadem.canManageMaterials
+                    val targetCanManageAllExamLevels = adminKhademDto.canManageAllExamLevels
+                    val targetResponsibleDeaconsLevels = if (adminKhademDto.responsibleDeaconsSchoolLevelIds.isEmpty()) {
+                        emptyList()
                     } else {
-                        currentKhadem.canManageExams
+                        deaconsSchoolLevelRepository.findAllById(adminKhademDto.responsibleDeaconsSchoolLevelIds.distinct())
                     }
-                    val targetCanManageMaterials = if (isCallerAdmin) {
-                        adminKhademDto.canManageMaterials ?: currentKhadem.canManageMaterials
-                    } else {
-                        currentKhadem.canManageMaterials
-                    }
-                    val targetCanManageAllExamLevels = if (isCallerAdmin) {
-                        adminKhademDto.canManageAllExamLevels ?: currentKhadem.canManageAllExamLevels
-                    } else {
-                        currentKhadem.canManageAllExamLevels
-                    }
-                    val targetResponsibleDeaconsLevels = if (isCallerAdmin) {
-                        adminKhademDto.responsibleDeaconsSchoolLevelIds?.let { ids ->
-                            if (ids.isEmpty()) emptyList() else deaconsSchoolLevelRepository.findAllById(ids.distinct())
-                        } ?: currentKhadem.responsibleDeaconsSchoolLevels
-                    } else {
-                        currentKhadem.responsibleDeaconsSchoolLevels
-                    }
-                    if (isCallerAdmin && (targetCanManageExams || targetCanManageMaterials) && !targetCanManageAllExamLevels && targetResponsibleDeaconsLevels.isEmpty()) {
+                    if ((targetCanManageExams || targetCanManageMaterials) && !targetCanManageAllExamLevels && targetResponsibleDeaconsLevels.isEmpty()) {
                         throw IllegalArgumentException("error.permission.exam_levels_required")
                     }
                     val updatedKhadem = currentKhadem.copy(
-                        canApproveRequests = adminKhademDto.canApproveRequests ?: false,
-                        responsibleStages = responsibleStages.toMutableList(),
-                        responsibleYears = responsibleYears.toMutableList(),
                         canManageExams = targetCanManageExams,
                         canManageMaterials = targetCanManageMaterials,
                         canManageAllExamLevels = targetCanManageAllExamLevels,

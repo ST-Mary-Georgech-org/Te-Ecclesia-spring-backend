@@ -19,6 +19,7 @@ data class GradebookStudentResponse(
     val percentage: BigDecimal?,
     val passed: Boolean?,
     val graderNotes: String?,
+    val startedAt: Instant?,
     val submittedAt: Instant?,
     val gradedAt: Instant?,
     val gradedByName: String?,

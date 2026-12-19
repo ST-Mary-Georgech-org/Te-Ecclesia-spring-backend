@@ -5,6 +5,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import org.apache.poi.ss.usermodel.SheetVisibility
 import org.apache.poi.ss.usermodel.WorkbookFactory
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
 import org.junit.jupiter.api.Test
@@ -29,10 +30,12 @@ import org.teEcclesia.exams.entity.enums.QuestionType
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.repository.ExamAnswerRepository
+import org.teEcclesia.exams.repository.ExamAnswerSelectionRepository
 import org.teEcclesia.exams.repository.ExamAttemptRepository
 import org.teEcclesia.exams.repository.ExamGradingLogItemRepository
 import org.teEcclesia.exams.repository.ExamGradingLogRepository
 import org.teEcclesia.exams.repository.ExamRepository
+import org.teEcclesia.exams.repository.projection.AnswerBlankSelectionProjection
 import org.teEcclesia.exams.repository.projection.ManualGradingExportRowProjection
 import org.teEcclesia.i18n.I18nService
 import org.teEcclesia.identity.entity.User
@@ -40,6 +43,7 @@ import org.teEcclesia.identity.entity.enums.Gender
 import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
 import org.teEcclesia.identity.repository.UserRepository
+import org.teEcclesia.storage.service.ExamMediaStorageService
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.math.BigDecimal
@@ -52,19 +56,23 @@ class ManualGradeExcelServiceTest {
 
     private val examRepository: ExamRepository = mockk()
     private val examAnswerRepository: ExamAnswerRepository = mockk()
+    private val examAnswerSelectionRepository: ExamAnswerSelectionRepository = mockk()
     private val examAttemptRepository: ExamAttemptRepository = mockk()
     private val examGradingLogRepository: ExamGradingLogRepository = mockk()
     private val examGradingLogItemRepository: ExamGradingLogItemRepository = mockk()
     private val userRepository: UserRepository = mockk()
+    private val examMediaStorageService: ExamMediaStorageService = mockk()
     private val i18nService: I18nService = mockk()
 
     private val service = ManualGradeExcelService(
         examRepository = examRepository,
         examAnswerRepository = examAnswerRepository,
+        examAnswerSelectionRepository = examAnswerSelectionRepository,
         examAttemptRepository = examAttemptRepository,
         examGradingLogRepository = examGradingLogRepository,
         examGradingLogItemRepository = examGradingLogItemRepository,
         userRepository = userRepository,
+        examMediaStorageService = examMediaStorageService,
         i18nService = i18nService
     )
 
@@ -87,24 +95,45 @@ class ManualGradeExcelServiceTest {
             studentName = "Bishoy Hanna",
             questionText = "Record hymn",
             answerText = null,
-            fileUrl = "https://cdn.example.com/hymn.m4a",
+            fileUrl = "exams/1/submissions/hymn.m4a",
             fileName = "hymn.m4a",
             audioDurationSeconds = 45,
             questionType = QuestionType.AUDIO_RECORDING,
+            difficulty = QuestionDifficulty.HARD,
+            questionHint = "Sing clearly",
             scaledPoints = BigDecimal("5.00"),
             gradingStatus = AnswerGradingStatus.MANUALLY_GRADED,
             earnedPoints = BigDecimal("4.50")
         )
 
+        val row3 = createExportProjection(
+            answerId = 103L,
+            studentCode = "A00000003",
+            studentName = "Mark Nabil",
+            questionText = "Lent starts with {{1}} and ends with {{2}}",
+            answerText = null,
+            questionType = QuestionType.FILL_IN_THE_BLANK,
+            scaledPoints = BigDecimal("2.00"),
+            gradingStatus = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earnedPoints = null
+        )
+
         every { examRepository.findDetailedById(1L) } returns exam
+        every { examMediaStorageService.toPublicUrl(null) } returns null
+        every { examMediaStorageService.toPublicUrl("exams/1/submissions/hymn.m4a") } returns "https://cdn.example.com/exams/1/submissions/hymn.m4a"
         every {
             examAnswerRepository.findManualGradingExportRows(
                 examId = 1L,
                 submittedStatus = ExamAttemptStatus.SUBMITTED,
                 statuses = listOf(AnswerGradingStatus.PENDING_MANUAL_REVIEW, AnswerGradingStatus.MANUALLY_GRADED),
+                autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
                 pageable = any()
             )
-        } returns PageImpl(listOf(row1, row2))
+        } returns PageImpl(listOf(row1, row2, row3))
+        every { examAnswerSelectionRepository.findBlankSelectionsByAnswerIdIn(listOf(103L)) } returns listOf(
+            createBlankSelection(103L, 1, "الاستعداد"),
+            createBlankSelection(103L, 2, "القيامة")
+        )
 
         val bytes = service.exportManualGradingSheet(1L, ManualGradingExportScope.ALL)
 
@@ -113,14 +142,49 @@ class ManualGradeExcelServiceTest {
             assertThat(sheet).isNotNull()
             assertThat(sheet.isRightToLeft).isTrue()
             assertThat(sheet.getRow(0).getCell(0).stringCellValue).isEqualTo("answer_id")
-            assertThat(sheet.getRow(0).getCell(12).stringCellValue).contains("Earned Score")
+            assertThat(sheet.getRow(0).getCell(18).stringCellValue).contains("Feedback")
+            assertThat(sheet.getRow(0).getCell(19).stringCellValue).contains("Earned Score")
             assertThat(sheet.getRow(1).getCell(0).numericCellValue).isEqualTo(101.0)
-            assertThat(sheet.getRow(1).getCell(12).stringCellValue).isEmpty()
+            assertThat(sheet.getRow(1).getCell(6).stringCellValue).isEqualTo("12 دقيقة و 35 ثانية")
+            assertThat(sheet.getRow(1).getCell(10).stringCellValue).contains("Medium")
+            assertThat(sheet.getRow(1).getCell(19).stringCellValue).isEmpty()
             assertThat(sheet.getRow(2).getCell(0).numericCellValue).isEqualTo(102.0)
-            assertThat(sheet.getRow(2).getCell(9).stringCellValue).contains("https://cdn.example.com/hymn.m4a")
-            assertThat(sheet.getRow(2).getCell(12).numericCellValue).isEqualTo(4.5)
+            assertThat(sheet.getRow(2).getCell(10).stringCellValue).contains("Hard")
+            assertThat(sheet.getRow(2).getCell(12).stringCellValue).isEqualTo("Sing clearly")
+            val attachmentCell = sheet.getRow(2).getCell(15)
+            assertThat(attachmentCell.stringCellValue).isEqualTo("hymn.m4a (45s)")
+            assertThat(attachmentCell.hyperlink?.address).isEqualTo("https://cdn.example.com/exams/1/submissions/hymn.m4a")
+            assertThat(sheet.getRow(2).getCell(19).numericCellValue).isEqualTo(4.5)
+            assertThat(sheet.getRow(3).getCell(9).stringCellValue).isEqualTo("أكمل الفراغ (Fill in the Blank)")
+            assertThat(sheet.getRow(3).getCell(14).stringCellValue).isEqualTo("(1) الاستعداد\n(2) القيامة")
             assertThat(wb.getSheet("Instructions")).isNotNull()
+            val metaSheet = wb.getSheet("_meta")
+            assertThat(metaSheet).isNotNull()
+            assertThat(wb.getSheetVisibility(wb.getSheetIndex(metaSheet))).isEqualTo(SheetVisibility.VERY_HIDDEN)
+            assertThat(metaSheet.getRow(0).getCell(0).stringCellValue).isEqualTo("exam_id")
+            assertThat(metaSheet.getRow(0).getCell(1).numericCellValue).isEqualTo(1.0)
         }
+    }
+
+    @Test
+    fun `preview rejects workbook exported for a different exam`() {
+        every { examRepository.findDetailedById(1L) } returns createExam(examType = ExamType.ONLINE)
+
+        val excelBytes = buildImportWorkbook(
+            rows = listOf(10L to "9"),
+            metaExamId = 99L
+        )
+        val file = MockMultipartFile(
+            "file",
+            "wrong-exam.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            excelBytes
+        )
+
+        val exception = assertThrows<ExamValidationException> {
+            service.previewImport(1L, file)
+        }
+        assertThat(exception.message).isEqualTo("error.exam.manual_grade_wrong_exam")
     }
 
     @Test
@@ -260,7 +324,13 @@ class ManualGradeExcelServiceTest {
             adminId = adminId,
             examId = 1L,
             request = ConfirmManualGradeImportRequest(
-                grades = listOf(ManualGradeImportItemRequest(answerId = 2L, earnedPoints = BigDecimal("7.5")))
+                grades = listOf(
+                    ManualGradeImportItemRequest(
+                        answerId = 2L,
+                        earnedPoints = BigDecimal("7.5"),
+                        feedback = "Great work"
+                    )
+                )
             )
         )
 
@@ -272,7 +342,7 @@ class ManualGradeExcelServiceTest {
         val savedAnswer = savedAnswersSlot.captured.single()
         assertThat(savedAnswer.gradingStatus).isEqualTo(AnswerGradingStatus.MANUALLY_GRADED)
         assertThat(savedAnswer.earnedPoints).isEqualTo(BigDecimal("7.50"))
-        assertThat(savedAnswer.graderFeedback).isEqualTo("Existing in-app feedback")
+        assertThat(savedAnswer.graderFeedback).isEqualTo("Great work")
 
         val savedAttempt = savedAttemptsSlot.captured.single()
         assertThat(savedAttempt.gradingStatus).isEqualTo(SubmissionGradingStatus.FULLY_GRADED)
@@ -285,7 +355,10 @@ class ManualGradeExcelServiceTest {
         verify(exactly = 1) { examGradingLogRepository.saveAll(any<List<ExamGradingLog>>()) }
     }
 
-    private fun buildImportWorkbook(rows: List<Pair<Long, String>>): ByteArray {
+    private fun buildImportWorkbook(
+        rows: List<Pair<Long, String>>,
+        metaExamId: Long? = null
+    ): ByteArray {
         XSSFWorkbook().use { wb ->
             val sheet = wb.createSheet("Manual Grading")
             val header = sheet.createRow(0)
@@ -297,6 +370,13 @@ class ManualGradeExcelServiceTest {
                 if (score.isNotEmpty()) {
                     row.createCell(12).setCellValue(score)
                 }
+            }
+            if (metaExamId != null) {
+                val metaSheet = wb.createSheet("_meta")
+                val metaRow = metaSheet.createRow(0)
+                metaRow.createCell(0).setCellValue("exam_id")
+                metaRow.createCell(1).setCellValue(metaExamId.toDouble())
+                wb.setSheetVisibility(wb.getSheetIndex(metaSheet), SheetVisibility.VERY_HIDDEN)
             }
             val out = ByteArrayOutputStream()
             wb.write(out)
@@ -409,23 +489,31 @@ class ManualGradeExcelServiceTest {
         fileName: String? = null,
         audioDurationSeconds: Int? = null,
         questionType: QuestionType = QuestionType.ESSAY,
+        difficulty: QuestionDifficulty = QuestionDifficulty.MEDIUM,
+        questionHint: String? = null,
         scaledPoints: BigDecimal,
         gradingStatus: AnswerGradingStatus,
         earnedPoints: BigDecimal?
     ): ManualGradingExportRowProjection {
         val attemptId = UUID.randomUUID()
+        val startedAt = Instant.parse("2026-12-19T08:00:00Z")
+        val submittedAt = Instant.parse("2026-12-19T08:12:35Z")
         return object : ManualGradingExportRowProjection {
             override fun getAnswerId(): Long = answerId
             override fun getAttemptId(): UUID = attemptId
             override fun getStudentCode(): String? = studentCode
             override fun getStudentName(): String = studentName
             override fun getDeaconsYearName(): String? = "Year 1"
+            override fun getStartedAt(): Instant = startedAt
+            override fun getSubmittedAt(): Instant? = submittedAt
             override fun getQuestionOrder(): Int = 1
             override fun getTopicName(): String? = "Liturgy"
             override fun getLessonNumber(): Int? = 2
             override fun getLessonTitle(): String? = "Intro"
             override fun getQuestionType(): QuestionType = questionType
+            override fun getDifficulty(): QuestionDifficulty = difficulty
             override fun getQuestionText(): String = questionText
+            override fun getQuestionHint(): String? = questionHint
             override fun getQuestionImageUrl(): String? = null
             override fun getAnswerText(): String? = answerText
             override fun getFileUrl(): String? = fileUrl
@@ -433,7 +521,20 @@ class ManualGradeExcelServiceTest {
             override fun getAudioDurationSeconds(): Int? = audioDurationSeconds
             override fun getScaledPoints(): BigDecimal = scaledPoints
             override fun getGradingStatus(): AnswerGradingStatus = gradingStatus
+            override fun getGraderFeedback(): String? = null
             override fun getEarnedPoints(): BigDecimal? = earnedPoints
+        }
+    }
+
+    private fun createBlankSelection(
+        answerId: Long,
+        blankIndex: Int,
+        blankText: String
+    ): AnswerBlankSelectionProjection {
+        return object : AnswerBlankSelectionProjection {
+            override fun getAnswerId(): Long = answerId
+            override fun getBlankIndex(): Int = blankIndex
+            override fun getBlankText(): String = blankText
         }
     }
 }

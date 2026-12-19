@@ -44,7 +44,7 @@
 
 | Pattern / Utility | Reference Implementation | Notes |
 | --- | --- | --- |
-| **Streaming Excel Export** | `ExamExcelExportService`, `ManualGradeExcelService`, `AttendanceExcelExportService` | `SXSSFWorkbook(100)` + `dispose()` in `finally`, `sheet.isRightToLeft = true`, paginated DB reads (`PAGE_CHUNK_SIZE = 500`), Apache POI `5.4.1` |
+| **Streaming Excel Export** | `ExamExcelExportService`, `ManualGradeExcelService`, `AttendanceExcelExportService` | `SXSSFWorkbook(100)` + `dispose()` in `finally`, `sheet.isRightToLeft = true`, paginated DB reads (`PAGE_CHUNK_SIZE = 500`), Apache POI `5.4.1`, shared `ExamDurationFormatter` |
 | **2-Step Excel Import** | `DirectGradeExcelImportService`, `ManualGradeExcelService`, `AdminQuestionImportService` | `POST .../import/preview` (multipart `.xlsx`, `<= 5 MB`, `WorkbookFactory` + `DataFormatter`, zero DB mutation) → `POST .../import/confirm` |
 | **Exam Access Control** | `ExamAuthorizationService` | `ADMIN` = full access; `KHADEM` requires `canManageExams` + level scope |
 | **Material Access Control** | `MaterialAuthorizationService` | `ADMIN` = full access; `KHADEM` requires `canManageMaterials` + level scope |

@@ -1280,7 +1280,7 @@ class AdminExamService(
             examId = attempt.exam.id,
             examTitle = attempt.exam.title,
             studentId = attempt.user.id,
-            studentName = attempt.user.displayName,
+            studentName = attempt.user.fullName,
             studentImageUrl = resolveProfileImageUrl(attempt.user.imageUrl),
             appFlavor = attempt.appFlavor,
             submissionReason = attempt.submissionReason,

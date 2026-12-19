@@ -41,14 +41,18 @@ interface ExamAnswerRepository : JpaRepository<ExamAnswer, Long> {
             SELECT ans.id AS answerId,
                    att.id AS attemptId,
                    u.code AS studentCode,
-                   u.displayName AS studentName,
+                   CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName) AS studentName,
                    y.name AS deaconsYearName,
+                   att.startedAt AS startedAt,
+                   att.submittedAt AS submittedAt,
                    aq.questionOrder AS questionOrder,
                    t.name AS topicName,
                    l.lessonNumber AS lessonNumber,
                    l.title AS lessonTitle,
                    q.questionType AS questionType,
+                   q.difficulty AS difficulty,
                    q.questionText AS questionText,
+                   q.hint AS questionHint,
                    q.imageUrl AS questionImageUrl,
                    ans.answerText AS answerText,
                    ans.fileUrl AS fileUrl,
@@ -56,6 +60,7 @@ interface ExamAnswerRepository : JpaRepository<ExamAnswer, Long> {
                    ans.audioDurationSeconds AS audioDurationSeconds,
                    aq.scaledPoints AS scaledPoints,
                    ans.gradingStatus AS gradingStatus,
+                   ans.graderFeedback AS graderFeedback,
                    ans.earnedPoints AS earnedPoints
             FROM ExamAnswer ans
             JOIN ans.attempt att
@@ -68,23 +73,31 @@ interface ExamAnswerRepository : JpaRepository<ExamAnswer, Long> {
             WHERE att.exam.id = :examId
             AND att.attemptStatus = :submittedStatus
             AND att.archivedAt IS NULL
-            AND ans.gradingStatus IN :statuses
-            ORDER BY u.displayName ASC, att.id ASC, aq.questionOrder ASC
+            AND (
+                ans.gradingStatus IN :statuses
+                OR (q.isAutoGraded = false AND ans.gradingStatus = :autoGradedStatus)
+            )
+            ORDER BY u.firstName ASC, u.secondName ASC, u.thirdName ASC, u.lastName ASC, att.id ASC, aq.questionOrder ASC
         """,
         countQuery = """
             SELECT COUNT(ans.id)
             FROM ExamAnswer ans
             JOIN ans.attempt att
+            JOIN ans.question q
             WHERE att.exam.id = :examId
             AND att.attemptStatus = :submittedStatus
             AND att.archivedAt IS NULL
-            AND ans.gradingStatus IN :statuses
+            AND (
+                ans.gradingStatus IN :statuses
+                OR (q.isAutoGraded = false AND ans.gradingStatus = :autoGradedStatus)
+            )
         """
     )
     fun findManualGradingExportRows(
         @Param("examId") examId: Long,
         @Param("submittedStatus") submittedStatus: ExamAttemptStatus,
         @Param("statuses") statuses: Collection<AnswerGradingStatus>,
+        @Param("autoGradedStatus") autoGradedStatus: AnswerGradingStatus,
         pageable: Pageable
     ): Page<ManualGradingExportRowProjection>
 }

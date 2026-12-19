@@ -10,6 +10,8 @@ import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.teEcclesia.exams.api.dto.response.ExamInsightsResponse
+import org.teEcclesia.exams.entity.enums.AttemptEntrySource
+import org.teEcclesia.exams.entity.enums.ExamType
 import org.teEcclesia.exams.entity.enums.GradebookSortOption
 import org.teEcclesia.exams.entity.enums.GradebookStudentStatus
 import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
@@ -17,6 +19,7 @@ import org.teEcclesia.exams.exception.ExamNotFoundException
 import org.teEcclesia.exams.repository.ExamAttemptRepository
 import org.teEcclesia.exams.repository.ExamRepository
 import org.teEcclesia.exams.repository.projection.AdminExamSummaryProjection
+import org.teEcclesia.exams.util.ExamDurationFormatter
 import org.teEcclesia.identity.entity.enums.UserStatus
 import org.teEcclesia.identity.exception.ResourceNotFoundException
 import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
@@ -37,6 +40,7 @@ class ExamExcelExportService(
     @Transactional(readOnly = true)
     fun exportExamExcel(examId: Long): ByteArray {
         val exam = examRepository.findById(examId).orElseThrow { ExamNotFoundException() }
+        val isOnlineExam = exam.examType == ExamType.ONLINE
         val hasResourceUrl = exam.resourceUrl != null
         val insights = examInsightsService.getExamInsights(examId)
         val workbook = SXSSFWorkbook(100)
@@ -55,7 +59,7 @@ class ExamExcelExportService(
             gradebookSheet.isRightToLeft = true
             gradebookSheet.createFreezePane(0, 1)
 
-            val baseHeaders = listOf(
+            val coreHeaders = listOf(
                 "#",
                 "الكود (Code)",
                 "الاسم (Student Name)",
@@ -65,15 +69,31 @@ class ExamExcelExportService(
                 "الدرجة (Score)",
                 "الدرجة العظمى (Max)",
                 "النسبة %",
-                "النتيجة (Pass/Fail)",
-                "تاريخ التسليم/الرصد",
-                "المصحح (Grader)",
-                "ملاحظات (Notes)"
+                "النتيجة (Pass/Fail)"
             )
-            val headers = if (hasResourceUrl) {
-                baseHeaders + listOf("فتح الرابط (Link Opened)", "نسخ الرابط (Link Copied)")
+            val timingAndGradingHeaders = if (isOnlineExam) {
+                listOf(
+                    "وقت فتح الامتحان (Started At)",
+                    "وقت التسليم (Submitted At)",
+                    "الوقت المنقضي (Duration)",
+                    "تاريخ التصحيح/الرصد (Graded At)",
+                    "المصحح (Grader)",
+                    "ملاحظات (Notes)"
+                )
             } else {
-                baseHeaders
+                listOf(
+                    "تاريخ التسليم/الرصد",
+                    "المصحح (Grader)",
+                    "ملاحظات (Notes)"
+                )
+            }
+            val headers = buildList {
+                addAll(coreHeaders)
+                addAll(timingAndGradingHeaders)
+                if (hasResourceUrl) {
+                    add("فتح الرابط (Link Opened)")
+                    add("نسخ الرابط (Link Copied)")
+                }
             }
             val headerRow = gradebookSheet.createRow(0)
             headers.forEachIndexed { col, title ->
@@ -133,15 +153,38 @@ class ExamExcelExportService(
                         null -> resultCell.setCellValue("")
                     }
 
-                    val timestamp = student.gradedAt ?: student.submittedAt
-                    row.createCell(10).setCellValue(timestamp?.let { DATE_TIME_FORMATTER.format(it) }.orEmpty())
-                    row.createCell(11).setCellValue(student.gradedByName.orEmpty())
-                    row.createCell(12).setCellValue(student.graderNotes.orEmpty())
+                    var col = 10
+                    if (isOnlineExam) {
+                        val isOnlineRow = student.entrySource == AttemptEntrySource.ONLINE_SUBMISSION
+                        row.createCell(col++).setCellValue(
+                            if (isOnlineRow) student.startedAt?.let(DATE_TIME_FORMATTER::format).orEmpty() else ""
+                        )
+                        row.createCell(col++).setCellValue(
+                            if (isOnlineRow) student.submittedAt?.let(DATE_TIME_FORMATTER::format).orEmpty() else ""
+                        )
+                        row.createCell(col++).setCellValue(
+                            if (isOnlineRow) {
+                                ExamDurationFormatter.formatElapsedDuration(student.startedAt, student.submittedAt)
+                            } else {
+                                ""
+                            }
+                        )
+                        row.createCell(col++).setCellValue(
+                            student.gradedAt?.let(DATE_TIME_FORMATTER::format).orEmpty()
+                        )
+                    } else {
+                        val timestamp = student.gradedAt ?: student.submittedAt
+                        row.createCell(col++).setCellValue(
+                            timestamp?.let(DATE_TIME_FORMATTER::format).orEmpty()
+                        )
+                    }
+                    row.createCell(col++).setCellValue(student.gradedByName.orEmpty())
+                    row.createCell(col++).setCellValue(student.graderNotes.orEmpty())
                     if (hasResourceUrl) {
-                        row.createCell(13).setCellValue(
+                        row.createCell(col++).setCellValue(
                             student.resourceLinkOpenedAt?.let { "✓ (${DATE_TIME_FORMATTER.format(it)})" }.orEmpty()
                         )
-                        row.createCell(14).setCellValue(
+                        row.createCell(col).setCellValue(
                             student.resourceLinkCopiedAt?.let { "✓ (${DATE_TIME_FORMATTER.format(it)})" }.orEmpty()
                         )
                     }
@@ -153,7 +196,7 @@ class ExamExcelExportService(
             if (rowIndex > 1) {
                 gradebookSheet.setAutoFilter(CellRangeAddress(0, rowIndex - 1, 0, headers.size - 1))
             }
-            setGradebookColumnWidths(gradebookSheet, hasResourceUrl)
+            setGradebookColumnWidths(gradebookSheet, isOnlineExam, hasResourceUrl)
 
             val output = ByteArrayOutputStream()
             workbook.write(output)
@@ -401,9 +444,21 @@ class ExamExcelExportService(
         }
     }
 
-    private fun setGradebookColumnWidths(sheet: SXSSFSheet, hasResourceUrl: Boolean) {
-        val baseWidths = listOf(8, 16, 28, 18, 18, 22, 14, 14, 12, 16, 20, 22, 32)
-        val widths = if (hasResourceUrl) baseWidths + listOf(24, 24) else baseWidths
+    private fun setGradebookColumnWidths(sheet: SXSSFSheet, isOnlineExam: Boolean, hasResourceUrl: Boolean) {
+        val coreWidths = listOf(8, 16, 28, 18, 18, 22, 14, 14, 12, 16)
+        val timingAndGradingWidths = if (isOnlineExam) {
+            listOf(20, 20, 26, 20, 22, 32)
+        } else {
+            listOf(20, 22, 32)
+        }
+        val widths = buildList {
+            addAll(coreWidths)
+            addAll(timingAndGradingWidths)
+            if (hasResourceUrl) {
+                add(24)
+                add(24)
+            }
+        }
         widths.forEachIndexed { idx, width ->
             sheet.setColumnWidth(idx, width * 256)
         }

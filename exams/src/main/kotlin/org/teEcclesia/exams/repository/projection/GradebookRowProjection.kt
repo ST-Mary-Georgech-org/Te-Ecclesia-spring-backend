@@ -19,6 +19,7 @@ interface GradebookRowProjection {
     fun getGradingStatus(): SubmissionGradingStatus?
     fun getTotalScore(): BigDecimal?
     fun getMaxPossibleScore(): BigDecimal?
+    fun getStartedAt(): Instant?
     fun getSubmittedAt(): Instant?
     fun getGradedAt(): Instant?
     fun getGradedByName(): String?

@@ -246,9 +246,9 @@ class ExamInsightsAndExportIntegrationTest {
             pageable = PageRequest.of(0, 20)
         )
         assertThat(allRows.content).hasSize(5)
-        assertThat(allRows.content[0].studentName).isEqualTo("Alice")
+        assertThat(allRows.content[0].studentName).isEqualTo("Alice Test User Account")
         assertThat(allRows.content[0].passed).isTrue()
-        assertThat(allRows.content[1].studentName).isEqualTo("Bob")
+        assertThat(allRows.content[1].studentName).isEqualTo("Bob Test User Account")
         assertThat(allRows.content[1].passed).isFalse()
 
         val absentOnly = examInsightsService.getExamGradebook(
@@ -260,7 +260,7 @@ class ExamInsightsAndExportIntegrationTest {
             pageable = PageRequest.of(0, 20)
         )
         assertThat(absentOnly.content).hasSize(1)
-        assertThat(absentOnly.content[0].studentName).isEqualTo("David")
+        assertThat(absentOnly.content[0].studentName).isEqualTo("David Test User Account")
 
         val searchBob = examInsightsService.getExamGradebook(
             examId = exam1.id,
@@ -271,7 +271,7 @@ class ExamInsightsAndExportIntegrationTest {
             pageable = PageRequest.of(0, 20)
         )
         assertThat(searchBob.content).hasSize(1)
-        assertThat(searchBob.content[0].studentName).isEqualTo("Bob")
+        assertThat(searchBob.content[0].studentName).isEqualTo("Bob Test User Account")
     }
 
     @Test

@@ -736,7 +736,10 @@ class AuthServiceIntegrationTest {
             ),
             khademProfile = KhademProfileRequest(
                 educationalStageId = stage1.id,
-                educationalYearId = year1.id
+                educationalYearId = year1.id,
+                canApproveRequests = null,
+                responsibleStageIds = null,
+                responsibleYearIds = null
             )
         )
 
@@ -770,7 +773,10 @@ class AuthServiceIntegrationTest {
             ),
             khademProfile = KhademProfileRequest(
                 educationalStageId = stage2.id,
-                educationalYearId = year2.id
+                educationalYearId = year2.id,
+                canApproveRequests = null,
+                responsibleStageIds = null,
+                responsibleYearIds = null
             )
         )
 
@@ -809,7 +815,10 @@ class AuthServiceIntegrationTest {
             role = UserRole.KHADEM,
             khademProfile = KhademProfileRequest(
                 educationalStageId = stage.id,
-                educationalYearId = null
+                educationalYearId = null,
+                canApproveRequests = null,
+                responsibleStageIds = null,
+                responsibleYearIds = null
             )
         )
 

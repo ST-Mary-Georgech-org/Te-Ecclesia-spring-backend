@@ -84,7 +84,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
         value = """
             SELECT a.id AS attemptId,
                    u.id AS studentId,
-                   u.displayName AS studentName,
+                   CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName) AS studentName,
                    u.imageUrl AS studentImageUrl,
                    a.submittedAt AS submittedAt,
                    a.gradingStatus AS gradingStatus,
@@ -142,7 +142,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
     @Query(
         value = """
             SELECT u.id AS studentId,
-                   u.displayName AS studentName,
+                   CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName) AS studentName,
                    u.code AS studentCode,
                    y.id AS deaconsYearId,
                    y.name AS deaconsYearName,
@@ -152,6 +152,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                    a.gradingStatus AS gradingStatus,
                    a.totalScore AS totalScore,
                    a.maxPossibleScore AS maxPossibleScore,
+                   a.startedAt AS startedAt,
                    a.submittedAt AS submittedAt,
                    a.gradedAt AS gradedAt,
                    gb.displayName AS gradedByName,
@@ -177,7 +178,12 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                 )
             )
             AND (:yearIdFilter = -1L OR y.id = :yearIdFilter)
-            AND (:searchPattern = '' OR LOWER(u.displayName) LIKE :searchPattern OR LOWER(COALESCE(u.code, '')) LIKE :searchPattern)
+            AND (
+                :searchPattern = ''
+                OR LOWER(CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName)) LIKE :searchPattern
+                OR LOWER(u.displayName) LIKE :searchPattern
+                OR LOWER(COALESCE(u.code, '')) LIKE :searchPattern
+            )
             AND (
                 :statusMode = 0
                 OR (:statusMode = 1 AND a.id IS NOT NULL AND a.absentMarkedAt IS NULL AND a.entrySource = :onlineSource AND a.attemptStatus = :submittedStatus AND a.gradingStatus IN :gradedStatuses)
@@ -202,7 +208,10 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                         ELSE 6
                     END
                 ) ELSE 0 END ASC,
-                u.displayName ASC,
+                u.firstName ASC,
+                u.secondName ASC,
+                u.thirdName ASC,
+                u.lastName ASC,
                 u.id ASC
         """,
         countQuery = """
@@ -224,7 +233,12 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                 )
             )
             AND (:yearIdFilter = -1L OR y.id = :yearIdFilter)
-            AND (:searchPattern = '' OR LOWER(u.displayName) LIKE :searchPattern OR LOWER(COALESCE(u.code, '')) LIKE :searchPattern)
+            AND (
+                :searchPattern = ''
+                OR LOWER(CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName)) LIKE :searchPattern
+                OR LOWER(u.displayName) LIKE :searchPattern
+                OR LOWER(COALESCE(u.code, '')) LIKE :searchPattern
+            )
             AND (
                 :statusMode = 0
                 OR (:statusMode = 1 AND a.id IS NOT NULL AND a.absentMarkedAt IS NULL AND a.entrySource = :onlineSource AND a.attemptStatus = :submittedStatus AND a.gradingStatus IN :gradedStatuses)
@@ -319,7 +333,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
     @Query(
         value = """
             SELECT u.id AS studentId,
-                   u.displayName AS studentName,
+                   CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName) AS studentName,
                    u.code AS studentCode,
                    y.name AS deaconsYearName
             FROM User u
@@ -332,7 +346,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
                 SELECT 1 FROM DeaconsSchoolRecord r
                 WHERE r.user.id = u.id AND r.enrolled = true
             )
-            ORDER BY u.displayName ASC, u.id ASC
+            ORDER BY u.firstName ASC, u.secondName ASC, u.thirdName ASC, u.lastName ASC, u.id ASC
         """,
         countQuery = """
             SELECT COUNT(u.id)
@@ -379,7 +393,7 @@ interface ExamAttemptRepository : JpaRepository<ExamAttempt, UUID> {
     @Query("""
         SELECT u.id AS id,
                u.code AS code,
-               u.displayName AS displayName,
+               CONCAT(u.firstName, ' ', u.secondName, ' ', u.thirdName, ' ', u.lastName) AS displayName,
                u.deleted AS deleted,
                u.status AS status,
                l.id AS deaconsSchoolLevelId,

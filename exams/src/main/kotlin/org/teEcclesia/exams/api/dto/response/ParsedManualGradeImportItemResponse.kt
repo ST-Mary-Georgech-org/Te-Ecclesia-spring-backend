@@ -13,6 +13,8 @@ data class ParsedManualGradeImportItemResponse(
     val maxPoints: BigDecimal?,
     val currentEarnedPoints: BigDecimal?,
     val newEarnedPoints: BigDecimal?,
+    val currentFeedback: String?,
+    val newFeedback: String?,
     val valid: Boolean,
     val errors: List<String>,
     val warnings: List<String>
