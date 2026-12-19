@@ -36,26 +36,54 @@ jobs:
 
       - name: Determine modules
         id: changes
+        env:
+          CHANGED_FILES: ${{ steps.changed-files-git.outputs.changed_files }}
         run: |
-          ALL_MODULES='app events identity notifications storage transactions'
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          from pathlib import Path
 
-          CHANGED_FILES="${{ steps.changed-files-git.outputs.changed_files }}"
-          UNIQUE_MODULE_LIST=$(echo "$CHANGED_FILES" | awk -F/ '{print $1}' | sort -u)
-          FINAL_MODULES=""
+          settings = Path("settings.gradle.kts").read_text(encoding="utf-8")
+          settings = re.sub(r"/\*.*?\*/", "", settings, flags=re.DOTALL)
+          settings = re.sub(r"//.*", "", settings)
 
-          for module in $UNIQUE_MODULE_LIST; do
-            if [[ " $ALL_MODULES " =~ " $module " ]]; then
-              FINAL_MODULES="$FINAL_MODULES $module"
-            fi
-          done
+          all_modules = []
+          for block in re.findall(r"\binclude\s*\((.*?)\)", settings, flags=re.DOTALL):
+              for raw in re.findall(r'"([^"]+)"', block):
+                  normalized = raw.lstrip(":")
+                  if normalized:
+                      all_modules.append(normalized)
 
-          FINAL_MODULES=$(echo $FINAL_MODULES | tr ' ' '\n' | sort -u | tr '\n' ' ')
-          JSON_ARRAY=$(echo "$FINAL_MODULES" | jq -R 'split(" ") | map(select(length > 0))' | jq -c '.')
+          all_modules = sorted(set(all_modules))
+          modules_by_specificity = sorted(
+              ((m, m.replace(":", "/")) for m in all_modules),
+              key=lambda item: len(item[1]),
+              reverse=True,
+          )
 
-          if [ "$(echo $JSON_ARRAY | jq 'length')" -gt 0 ]; then
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-            echo "modules=$JSON_ARRAY" >> $GITHUB_OUTPUT
-          else
-            echo "has_changes=false" >> $GITHUB_OUTPUT
-            echo "modules=[]" >> $GITHUB_OUTPUT
-          fi
+          changed_files = [
+              line.strip()
+              for line in os.environ.get("CHANGED_FILES", "").splitlines()
+              if line.strip()
+          ]
+
+          root_triggers = ("build.gradle.kts", "settings.gradle.kts", "gradle.properties")
+          root_prefixes = ("gradle/", "buildSrc/", "build-logic/")
+
+          matched = set()
+          for file_path in changed_files:
+              if file_path in root_triggers or file_path.startswith(root_prefixes):
+                  matched.update(all_modules)
+                  break
+              for module_name, module_dir in modules_by_specificity:
+                  if file_path.startswith(module_dir + "/"):
+                      matched.add(module_name)
+                      break
+
+          result = sorted(matched)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"has_changes={'true' if result else 'false'}\n")
+              out.write(f"modules={json.dumps(result)}\n")
+          EOF
