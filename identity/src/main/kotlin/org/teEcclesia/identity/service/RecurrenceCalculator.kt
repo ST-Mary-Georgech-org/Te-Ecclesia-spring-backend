@@ -24,7 +24,8 @@ class RecurrenceCalculator {
         daysOfMonth: Set<Int>,
         startDate: LocalDate?,
         endDate: LocalDate?,
-        afterInstant: Instant
+        afterInstant: Instant,
+        previousRunAt: Instant? = null
     ): Instant? {
         val afterCairo = afterInstant.atZone(cairoZone)
         val afterDate = afterCairo.toLocalDate()
@@ -38,13 +39,15 @@ class RecurrenceCalculator {
                 intervalHours = intervalValue.toLong(),
                 sendTime = sendTime,
                 startDate = startDate,
-                afterCairo = afterCairo
+                afterCairo = afterCairo,
+                previousRunAt = previousRunAt
             )
             NotificationRecurrenceType.DAILY -> computeNextDaily(
                 intervalDays = intervalValue.toLong(),
                 sendTime = sendTime,
                 startDate = startDate,
-                afterCairo = afterCairo
+                afterCairo = afterCairo,
+                previousRunAt = previousRunAt
             )
             NotificationRecurrenceType.WEEKLY -> computeNextWeekly(
                 sendTime = sendTime,
@@ -70,13 +73,40 @@ class RecurrenceCalculator {
         intervalHours: Long,
         sendTime: LocalTime,
         startDate: LocalDate?,
-        afterCairo: ZonedDateTime
+        afterCairo: ZonedDateTime,
+        previousRunAt: Instant?
     ): ZonedDateTime {
-        val anchorDate = startDate ?: afterCairo.toLocalDate()
-        val anchor = ZonedDateTime.of(anchorDate, sendTime, cairoZone)
+        if (startDate != null) {
+            val anchor = ZonedDateTime.of(startDate, sendTime, cairoZone)
+            if (anchor.isAfter(afterCairo)) {
+                return anchor
+            }
+            return advanceHourly(anchor, intervalHours, afterCairo)
+        }
+
+        if (previousRunAt != null) {
+            val anchor = previousRunAt.atZone(cairoZone)
+            if (anchor.isAfter(afterCairo)) {
+                return anchor
+            }
+            return advanceHourly(anchor, intervalHours, afterCairo)
+        }
+
+        var anchor = ZonedDateTime.of(afterCairo.toLocalDate(), sendTime, cairoZone)
         if (anchor.isAfter(afterCairo)) {
+            while (anchor.minusHours(intervalHours).isAfter(afterCairo)) {
+                anchor = anchor.minusHours(intervalHours)
+            }
             return anchor
         }
+        return advanceHourly(anchor, intervalHours, afterCairo)
+    }
+
+    private fun advanceHourly(
+        anchor: ZonedDateTime,
+        intervalHours: Long,
+        afterCairo: ZonedDateTime
+    ): ZonedDateTime {
         val hoursPassed = ChronoUnit.HOURS.between(anchor, afterCairo)
         val steps = (hoursPassed / intervalHours) + 1L
         var candidate = anchor.plusHours(steps * intervalHours)
@@ -90,9 +120,10 @@ class RecurrenceCalculator {
         intervalDays: Long,
         sendTime: LocalTime,
         startDate: LocalDate?,
-        afterCairo: ZonedDateTime
+        afterCairo: ZonedDateTime,
+        previousRunAt: Instant?
     ): ZonedDateTime {
-        val anchorDate = startDate ?: afterCairo.toLocalDate()
+        val anchorDate = startDate ?: previousRunAt?.atZone(cairoZone)?.toLocalDate() ?: afterCairo.toLocalDate()
         val anchor = ZonedDateTime.of(anchorDate, sendTime, cairoZone)
         if (anchor.isAfter(afterCairo)) {
             return anchor

@@ -273,7 +273,8 @@ class ScheduledNotificationService(
             daysOfMonth = schedule.daysOfMonth,
             startDate = schedule.startDate,
             endDate = schedule.endDate,
-            afterInstant = now
+            afterInstant = now,
+            previousRunAt = scheduledNextRun
         )
 
         val targetUserIds = schedule.targetUserIds.toList().takeIf { it.isNotEmpty() }
