@@ -297,11 +297,13 @@ class AdminExamController(
     fun exportManualGradingExcel(
         @AuthenticationPrincipal callerId: UUID,
         @PathVariable examId: Long,
-        @RequestParam(defaultValue = "PENDING_ONLY") scope: ManualGradingExportScope
+        @RequestParam(defaultValue = "PENDING_ONLY") scope: ManualGradingExportScope,
+        @RequestParam(defaultValue = "true") hideStudentIdentity: Boolean
     ): ResponseEntity<ByteArray> {
         examAuthorizationService.requireExamAccess(callerId, examId)
-        val bytes = manualGradeExcelService.exportManualGradingSheet(examId, scope)
-        return excelResponse("exam-$examId-manual-grading.xlsx", bytes)
+        val bytes = manualGradeExcelService.exportManualGradingSheet(examId, scope, hideStudentIdentity)
+        val suffix = if (hideStudentIdentity) "manual-grading-anonymous" else "manual-grading"
+        return excelResponse("exam-$examId-$suffix.xlsx", bytes)
     }
 
     @PostMapping(

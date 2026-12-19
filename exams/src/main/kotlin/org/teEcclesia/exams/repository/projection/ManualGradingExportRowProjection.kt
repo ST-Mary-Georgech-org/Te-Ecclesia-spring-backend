@@ -10,6 +10,7 @@ import java.util.UUID
 interface ManualGradingExportRowProjection {
     fun getAnswerId(): Long
     fun getAttemptId(): UUID
+    fun getQuestionId(): Long
     fun getStudentCode(): String?
     fun getStudentName(): String
     fun getDeaconsYearName(): String?

@@ -12,11 +12,13 @@ import org.apache.poi.ss.usermodel.Font
 import org.apache.poi.ss.usermodel.HorizontalAlignment
 import org.apache.poi.ss.usermodel.IndexedColors
 import org.apache.poi.ss.usermodel.Row
+import org.apache.poi.ss.usermodel.Sheet
 import org.apache.poi.ss.usermodel.SheetVisibility
 import org.apache.poi.ss.usermodel.VerticalAlignment
 import org.apache.poi.ss.usermodel.Workbook
 import org.apache.poi.ss.usermodel.WorkbookFactory
 import org.apache.poi.ss.util.CellRangeAddress
+import org.apache.poi.xssf.streaming.SXSSFSheet
 import org.apache.poi.xssf.streaming.SXSSFWorkbook
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
@@ -76,7 +78,8 @@ class ManualGradeExcelService(
     @Transactional(readOnly = true)
     fun exportManualGradingSheet(
         examId: Long,
-        scope: ManualGradingExportScope
+        scope: ManualGradingExportScope,
+        hideStudentIdentity: Boolean = true
     ): ByteArray {
         val exam = examRepository.findDetailedById(examId) ?: throw ExamNotFoundException()
         if (exam.examType != ExamType.ONLINE) {
@@ -94,8 +97,6 @@ class ManualGradeExcelService(
         val workbook = SXSSFWorkbook(100)
         try {
             val creationHelper = workbook.creationHelper
-            val sheet = workbook.createSheet(SHEET_NAME)
-            sheet.isRightToLeft = true
 
             val headerStyle = workbook.createCellStyle().apply {
                 fillForegroundColor = IndexedColors.DARK_BLUE.index
@@ -121,6 +122,19 @@ class ManualGradeExcelService(
                     workbook.createFont().apply {
                         bold = true
                         color = IndexedColors.WHITE.index
+                    }
+                )
+            }
+
+            val cardLabelStyle = workbook.createCellStyle().apply {
+                fillForegroundColor = IndexedColors.GREY_25_PERCENT.index
+                fillPattern = FillPatternType.SOLID_FOREGROUND
+                alignment = HorizontalAlignment.RIGHT
+                verticalAlignment = VerticalAlignment.CENTER
+                wrapText = true
+                setFont(
+                    workbook.createFont().apply {
+                        bold = true
                     }
                 )
             }
@@ -152,47 +166,149 @@ class ManualGradeExcelService(
                 borderRight = BorderStyle.THIN
             }
 
-            val headers = listOf(
-                "answer_id",
-                "كود الطالب (Student Code)",
-                "اسم الطالب (Student Name)",
-                "السنة الدراسية (Year)",
-                "وقت فتح الامتحان (Started At)",
-                "وقت التسليم (Submitted At)",
-                "الوقت المنقضي (Duration)",
-                "رقم السؤال (Question #)",
+            val instructionsSheet = workbook.createSheet(INSTRUCTIONS_SHEET_NAME)
+            instructionsSheet.isRightToLeft = true
+            val instructions = buildList {
+                add("الامتحان / Exam: ${exam.title}")
+                if (hideStudentIdentity) {
+                    add("وضع التصحيح السري مفعّل: تم إخفاء كود الطالب واسمه والسنة الدراسية وأسماء ملفات المرفقات، وستظهر بيانات الطلاب تلقائياً عند إعادة الرفع للمراجعة.")
+                }
+                add("1. كل سؤال مقالي موجود في صفحة (Tab) مستقلة ببياناته في الأعلى وجدول إجابات الطلاب أسفله. يمكنك الضغط على اسم التاب في الفهرس أدناه للانتقال مباشرة.")
+                add("2. لا تقم بتعديل عمود answer_id (العمود الأول) لأنه يُستخدم لربط كل درجة بإجابة الطالب تلقائياً عند إعادة الرفع.")
+                add("3. اكتب الدرجة المستحقة في العمود الأخير (الدرجة المستحقة / Earned Score) بحيث تكون بين 0 والدرجة العظمى للسؤال (بحد أقصى رقمين عشريين).")
+                add("4. يمكنك ترك خانة الدرجة فارغة لأي صف لم تقم بتصحيحه بعد، وسيتم تجاهله تلقائياً عند الرفع (يمكن التصحيح والرفع على دفعات).")
+                add("5. يمكنك الضغط مباشرة على خلايا (صورة السؤال) أو (مرفق الطالب) لفتح الصورة أو الملف أو التسجيل الصوتي في المتصفح.")
+                add("6. Each question is in its own tab. Do not edit answer_id. Enter scores in the last column (0 to Max Score, max 2 decimal places). Blank score rows are skipped.")
+            }
+            instructions.forEachIndexed { index, line ->
+                val row = instructionsSheet.createRow(index)
+                val cell = row.createCell(0)
+                cell.setCellValue(line)
+                cell.cellStyle = wrapCellStyle
+                instructionsSheet.addMergedRegion(CellRangeAddress(index, index, 0, 5))
+            }
+
+            val indexHeaderRowIndex = instructions.size + 1
+            val indexHeaderRow = instructionsSheet.createRow(indexHeaderRowIndex)
+            indexHeaderRow.heightInPoints = 26f
+            val indexHeaders = listOf(
+                "التاب (Sheet)",
+                "نص السؤال (Question Text)",
                 "الموضوع / الدرس (Topic / Lesson)",
                 "نوع السؤال (Question Type)",
                 "مستوى الصعوبة (Difficulty)",
-                "نص السؤال (Question Text)",
-                "تلميح السؤال (Hint)",
-                "صورة السؤال (Question Image)",
-                "إجابة الطالب (Student Answer)",
-                "مرفق الطالب (Attachment)",
-                "الدرجة العظمى (Max Score)",
-                "حالة التصحيح (Status)",
-                "ملاحظات المصحح (Feedback)",
-                "الدرجة المستحقة (Earned Score)"
+                "عدد الإجابات (Answers)"
             )
-
-            val headerRow = sheet.createRow(0)
-            headerRow.heightInPoints = 28f
-            headers.forEachIndexed { index, title ->
-                val cell = headerRow.createCell(index)
+            indexHeaders.forEachIndexed { colIndex, title ->
+                val cell = indexHeaderRow.createCell(colIndex)
                 cell.setCellValue(title)
-                cell.cellStyle = if (index == SCORE_COLUMN_INDEX) scoreHeaderStyle else headerStyle
+                cell.cellStyle = headerStyle
+            }
+            var instructionsIndexRow = indexHeaderRowIndex + 1
+
+            val tableHeaders = if (hideStudentIdentity) {
+                listOf(
+                    "answer_id",
+                    "وقت فتح الامتحان (Started At)",
+                    "وقت التسليم (Submitted At)",
+                    "الوقت المنقضي (Duration)",
+                    "إجابة الطالب (Student Answer)",
+                    "مرفق الطالب (Attachment)",
+                    "الدرجة العظمى (Max Score)",
+                    "حالة التصحيح (Status)",
+                    "ملاحظات المصحح (Feedback)",
+                    "الدرجة المستحقة (Earned Score)"
+                )
+            } else {
+                listOf(
+                    "answer_id",
+                    "كود الطالب (Student Code)",
+                    "اسم الطالب (Student Name)",
+                    "السنة الدراسية (Year)",
+                    "وقت فتح الامتحان (Started At)",
+                    "وقت التسليم (Submitted At)",
+                    "الوقت المنقضي (Duration)",
+                    "إجابة الطالب (Student Answer)",
+                    "مرفق الطالب (Attachment)",
+                    "الدرجة العظمى (Max Score)",
+                    "حالة التصحيح (Status)",
+                    "ملاحظات المصحح (Feedback)",
+                    "الدرجة المستحقة (Earned Score)"
+                )
+            }
+            val scoreColIndex = tableHeaders.lastIndex
+            val feedbackColIndex = scoreColIndex - 1
+            val columnWidths = if (hideStudentIdentity) {
+                listOf(14, 20, 20, 26, 52, 34, 16, 22, 34, 22)
+            } else {
+                listOf(14, 16, 26, 18, 20, 20, 26, 52, 34, 16, 22, 34, 22)
             }
 
-            var rowIndex = 1
+            var currentQuestionId: Long? = null
+            var currentSheet: SXSSFSheet? = null
+            var currentSheetName: String? = null
+            var currentQuestionSummaryItem: ManualGradingExportRowProjection? = null
+            var currentSheetRowIndex = 0
+            var currentQuestionAnswerCount = 0
+            var questionTabNumber = 0
+            var totalExportedRows = 0
+
+            fun finalizeCurrentQuestionSheet() {
+                val sheetToFinalize = currentSheet ?: return
+                val sheetNameToLink = currentSheetName ?: return
+                val summaryItem = currentQuestionSummaryItem ?: return
+
+                sheetToFinalize.createFreezePane(0, TABLE_HEADER_ROW_INDEX + 1)
+                sheetToFinalize.setAutoFilter(
+                    CellRangeAddress(
+                        TABLE_HEADER_ROW_INDEX,
+                        maxOf(currentSheetRowIndex - 1, TABLE_HEADER_ROW_INDEX + 1),
+                        0,
+                        scoreColIndex
+                    )
+                )
+                columnWidths.forEachIndexed { index, width ->
+                    sheetToFinalize.setColumnWidth(index, width * 256)
+                }
+
+                val idxRow = instructionsSheet.createRow(instructionsIndexRow++)
+                val linkCell = idxRow.createCell(0)
+                linkCell.setCellValue(sheetNameToLink)
+                val docLink = creationHelper.createHyperlink(HyperlinkType.DOCUMENT)
+                docLink.address = "'$sheetNameToLink'!A1"
+                linkCell.hyperlink = docLink
+                linkCell.cellStyle = linkCellStyle
+
+                val qTextCell = idxRow.createCell(1)
+                qTextCell.setCellValue(summaryItem.getQuestionText())
+                qTextCell.cellStyle = wrapCellStyle
+
+                idxRow.createCell(2).setCellValue(formatTopicAndLesson(summaryItem))
+                idxRow.createCell(3).setCellValue(formatQuestionType(summaryItem.getQuestionType()))
+                idxRow.createCell(4).setCellValue(formatDifficulty(summaryItem.getDifficulty()))
+                idxRow.createCell(5).setCellValue(currentQuestionAnswerCount.toDouble())
+            }
+
             var pageNumber = 0
             do {
-                val page = examAnswerRepository.findManualGradingExportRows(
-                    examId = examId,
-                    submittedStatus = ExamAttemptStatus.SUBMITTED,
-                    statuses = statuses,
-                    autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
-                    pageable = PageRequest.of(pageNumber, PAGE_CHUNK_SIZE)
-                )
+                val pageable = PageRequest.of(pageNumber, PAGE_CHUNK_SIZE)
+                val page = if (hideStudentIdentity) {
+                    examAnswerRepository.findManualGradingExportRowsAnonymous(
+                        examId = examId,
+                        submittedStatus = ExamAttemptStatus.SUBMITTED,
+                        statuses = statuses,
+                        autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
+                        pageable = pageable
+                    )
+                } else {
+                    examAnswerRepository.findManualGradingExportRows(
+                        examId = examId,
+                        submittedStatus = ExamAttemptStatus.SUBMITTED,
+                        statuses = statuses,
+                        autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
+                        pageable = pageable
+                    )
+                }
                 val fillBlankAnswerIds = page.content
                     .filter { it.getQuestionType() == QuestionType.FILL_IN_THE_BLANK }
                     .map { it.getAnswerId() }
@@ -203,42 +319,58 @@ class ManualGradeExcelService(
                         .groupBy { it.getAnswerId() }
                 }
                 for (item in page.content) {
-                    if (rowIndex > MAX_EXPORT_ROWS) break
-                    val row = sheet.createRow(rowIndex++)
-                    row.createCell(ANSWER_ID_COLUMN_INDEX).setCellValue(item.getAnswerId().toDouble())
-                    row.createCell(1).setCellValue(item.getStudentCode().orEmpty())
-                    row.createCell(2).setCellValue(item.getStudentName())
-                    row.createCell(3).setCellValue(item.getDeaconsYearName().orEmpty())
-                    row.createCell(4).setCellValue(DATE_TIME_FORMATTER.format(item.getStartedAt()))
-                    row.createCell(5).setCellValue(
+                    if (totalExportedRows >= MAX_EXPORT_ROWS) break
+                    if (item.getQuestionId() != currentQuestionId) {
+                        finalizeCurrentQuestionSheet()
+                        questionTabNumber++
+                        val tabName = "سؤال $questionTabNumber"
+                        val newSheet = workbook.createSheet(tabName)
+                        newSheet.isRightToLeft = true
+                        writeQuestionHeaderCard(
+                            sheet = newSheet,
+                            item = item,
+                            lastColIndex = scoreColIndex,
+                            cardLabelStyle = cardLabelStyle,
+                            wrapCellStyle = wrapCellStyle,
+                            linkCellStyle = linkCellStyle,
+                            creationHelper = creationHelper
+                        )
+                        val headerRow = newSheet.createRow(TABLE_HEADER_ROW_INDEX)
+                        headerRow.heightInPoints = 28f
+                        tableHeaders.forEachIndexed { index, title ->
+                            val cell = headerRow.createCell(index)
+                            cell.setCellValue(title)
+                            cell.cellStyle = if (index == scoreColIndex) scoreHeaderStyle else headerStyle
+                        }
+                        currentQuestionId = item.getQuestionId()
+                        currentSheet = newSheet
+                        currentSheetName = tabName
+                        currentQuestionSummaryItem = item
+                        currentSheetRowIndex = TABLE_HEADER_ROW_INDEX + 1
+                        currentQuestionAnswerCount = 0
+                    }
+
+                    val activeSheet = currentSheet ?: continue
+                    val row = activeSheet.createRow(currentSheetRowIndex++)
+                    currentQuestionAnswerCount++
+                    totalExportedRows++
+
+                    var col = 0
+                    row.createCell(col++).setCellValue(item.getAnswerId().toDouble())
+                    if (!hideStudentIdentity) {
+                        row.createCell(col++).setCellValue(item.getStudentCode().orEmpty())
+                        row.createCell(col++).setCellValue(item.getStudentName())
+                        row.createCell(col++).setCellValue(item.getDeaconsYearName().orEmpty())
+                    }
+                    row.createCell(col++).setCellValue(DATE_TIME_FORMATTER.format(item.getStartedAt()))
+                    row.createCell(col++).setCellValue(
                         item.getSubmittedAt()?.let(DATE_TIME_FORMATTER::format).orEmpty()
                     )
-                    row.createCell(6).setCellValue(
+                    row.createCell(col++).setCellValue(
                         ExamDurationFormatter.formatElapsedDuration(item.getStartedAt(), item.getSubmittedAt())
                     )
-                    row.createCell(7).setCellValue(item.getQuestionOrder().toDouble())
-                    row.createCell(8).setCellValue(formatTopicAndLesson(item))
-                    row.createCell(9).setCellValue(formatQuestionType(item.getQuestionType()))
-                    row.createCell(10).setCellValue(formatDifficulty(item.getDifficulty()))
 
-                    val questionCell = row.createCell(11)
-                    questionCell.setCellValue(item.getQuestionText())
-                    questionCell.cellStyle = wrapCellStyle
-
-                    val hintCell = row.createCell(12)
-                    hintCell.setCellValue(item.getQuestionHint().orEmpty())
-                    hintCell.cellStyle = wrapCellStyle
-
-                    val resolvedQuestionImageUrl = examMediaStorageService.toPublicUrl(item.getQuestionImageUrl())
-                    writeHyperlinkCell(
-                        cell = row.createCell(13),
-                        url = resolvedQuestionImageUrl,
-                        label = resolvedQuestionImageUrl?.let { "عرض صورة السؤال" },
-                        creationHelper = creationHelper,
-                        linkStyle = linkCellStyle
-                    )
-
-                    val answerCell = row.createCell(14)
+                    val answerCell = row.createCell(col++)
                     val formattedAnswer = if (item.getQuestionType() == QuestionType.FILL_IN_THE_BLANK) {
                         formatBlankSelections(blanksByAnswerId[item.getAnswerId()].orEmpty())
                     } else {
@@ -249,53 +381,41 @@ class ManualGradeExcelService(
 
                     val resolvedFileUrl = examMediaStorageService.toPublicUrl(item.getFileUrl())
                     writeHyperlinkCell(
-                        cell = row.createCell(15),
+                        cell = row.createCell(col++),
                         url = resolvedFileUrl,
-                        label = formatAttachmentLabel(item, resolvedFileUrl),
+                        label = formatAttachmentLabel(item, resolvedFileUrl, hideStudentIdentity),
                         creationHelper = creationHelper,
                         linkStyle = linkCellStyle
                     )
 
-                    row.createCell(16).setCellValue(item.getScaledPoints().toDouble())
-                    row.createCell(17).setCellValue(formatGradingStatus(item.getGradingStatus()))
+                    row.createCell(col++).setCellValue(item.getScaledPoints().toDouble())
+                    row.createCell(col++).setCellValue(formatGradingStatus(item.getGradingStatus()))
 
-                    val feedbackCell = row.createCell(FEEDBACK_COLUMN_INDEX)
-                    feedbackCell.setCellValue(item.getGraderFeedback().orEmpty())
+                    val feedbackCell = row.createCell(feedbackColIndex)
+                    item.getGraderFeedback()?.takeIf { it.isNotBlank() }?.let { feedbackCell.setCellValue(it) }
                     feedbackCell.cellStyle = wrapCellStyle
 
-                    val scoreCell = row.createCell(SCORE_COLUMN_INDEX)
+                    val scoreCell = row.createCell(scoreColIndex)
                     scoreCell.cellStyle = scoreInputStyle
                     if (item.getGradingStatus() == AnswerGradingStatus.MANUALLY_GRADED) {
                         item.getEarnedPoints()?.let { scoreCell.setCellValue(it.toDouble()) }
                     }
                 }
                 pageNumber++
-            } while (page.hasNext() && rowIndex <= MAX_EXPORT_ROWS)
+            } while (page.hasNext() && totalExportedRows < MAX_EXPORT_ROWS)
 
-            sheet.createFreezePane(0, 1)
-            sheet.setAutoFilter(CellRangeAddress(0, maxOf(rowIndex - 1, 1), 0, SCORE_COLUMN_INDEX))
+            finalizeCurrentQuestionSheet()
 
-            val columnWidths = listOf(
-                14, 16, 26, 18, 20, 20, 26, 12, 26, 22, 16, 48, 30, 24, 52, 34, 16, 22, 34, 22
-            )
-            columnWidths.forEachIndexed { index, width ->
-                sheet.setColumnWidth(index, width * 256)
+            if (questionTabNumber == 0) {
+                val emptyRow = instructionsSheet.createRow(instructionsIndexRow)
+                emptyRow.createCell(0).setCellValue("لا توجد إجابات متاحة للتصحيح ضمن النطاق المحدد (No manual answers to grade)")
+                instructionsSheet.addMergedRegion(CellRangeAddress(instructionsIndexRow, instructionsIndexRow, 0, 5))
             }
 
-            val instructionsSheet = workbook.createSheet(INSTRUCTIONS_SHEET_NAME)
-            instructionsSheet.isRightToLeft = true
-            val instructions = listOf(
-                "الامتحان / Exam: ${exam.title}",
-                "1. لا تقم بتعديل عمود answer_id (العمود الأول) لأنه يُستخدم لربط كل درجة بإجابة الطالب تلقائياً عند إعادة الرفع.",
-                "2. اكتب الدرجة المستحقة في العمود الأخير (الدرجة المستحقة / Earned Score) بحيث تكون بين 0 والدرجة العظمى للسؤال (بحد أقصى رقمين عشريين).",
-                "3. يمكنك ترك خانة الدرجة فارغة لأي صف لم تقم بتصحيحه بعد، وسيتم تجاهله تلقائياً عند الرفع (يمكن التصحيح والرفع على دفعات).",
-                "4. يمكنك الضغط مباشرة على خلايا (صورة السؤال) أو (مرفق الطالب) لفتح الصورة أو الملف أو التسجيل الصوتي في المتصفح.",
-                "5. Do not edit the answer_id column (Column 1). Enter scores in the last column (0 to Max Score, max 2 decimal places). Blank score rows are skipped automatically."
-            )
-            instructions.forEachIndexed { index, line ->
-                instructionsSheet.createRow(index).createCell(0).setCellValue(line)
+            val instructionsColumnWidths = listOf(18, 56, 28, 22, 18, 18)
+            instructionsColumnWidths.forEachIndexed { index, width ->
+                instructionsSheet.setColumnWidth(index, width * 256)
             }
-            instructionsSheet.setColumnWidth(0, 95 * 256)
 
             val metaSheet = workbook.createSheet(META_SHEET_NAME)
             val metaRow = metaSheet.createRow(0)
@@ -327,54 +447,63 @@ class ManualGradeExcelService(
         file.inputStream.use { inputStream ->
             WorkbookFactory.create(inputStream).use { workbook ->
                 validateWorkbookExamId(workbook, examId, formatter)
-                val sheet = workbook.getSheet(SHEET_NAME) ?: workbook.getSheetAt(0)
-                val headerRow = sheet.getRow(0)
-                val answerIdColIndex = resolveColumnIndex(
-                    headerRow = headerRow,
-                    formatter = formatter,
-                    matchers = listOf("answer_id"),
-                    fallbackIndex = ANSWER_ID_COLUMN_INDEX
-                )
-                val feedbackColIndex = findOptionalColumnIndex(
-                    headerRow = headerRow,
-                    formatter = formatter,
-                    matchers = listOf("feedback", "ملاحظات")
-                )
-                val scoreColIndex = resolveColumnIndex(
-                    headerRow = headerRow,
-                    formatter = formatter,
-                    matchers = listOf("earned score", "الدرجة المستحقة"),
-                    fallbackIndex = headerRow?.lastCellNum?.toInt()?.minus(1)?.takeIf { it >= 0 } ?: SCORE_COLUMN_INDEX
-                )
-                val lastRowNum = sheet.lastRowNum
-                for (r in 1..lastRowNum) {
-                    val row = sheet.getRow(r) ?: continue
-                    val rawAnswerId = readCellText(row, answerIdColIndex, formatter).trim()
-                    val rawScore = readCellText(row, scoreColIndex, formatter).trim()
-                    val rawFeedback = feedbackColIndex
-                        ?.let { readCellText(row, it, formatter).trim().ifEmpty { null } }
-
-                    if (rawScore.isBlank()) {
-                        if (rawAnswerId.isNotBlank()) {
-                            skippedEmptyRowsCount++
-                        }
+                for (sheetIdx in 0 until workbook.numberOfSheets) {
+                    val sheet = workbook.getSheetAt(sheetIdx)
+                    val sheetName = sheet.sheetName
+                    if (sheetName.equals(INSTRUCTIONS_SHEET_NAME, ignoreCase = true) ||
+                        sheetName.equals(META_SHEET_NAME, ignoreCase = true)
+                    ) {
                         continue
                     }
-
-                    if (parsedRows.size >= MAX_IMPORT_ROWS) {
-                        throw ExamValidationException("error.exam.excel_row_limit_exceeded")
-                    }
-
-                    val parsedAnswerId = parsePositiveLong(rawAnswerId)
-                    parsedRows.add(
-                        ParsedManualGradeRow(
-                            rowNumber = r + 1,
-                            rawAnswerId = rawAnswerId,
-                            answerId = parsedAnswerId,
-                            rawScore = rawScore,
-                            feedback = rawFeedback
-                        )
+                    val headerRowIndex = findHeaderRowIndex(sheet, formatter) ?: continue
+                    val headerRow = sheet.getRow(headerRowIndex) ?: continue
+                    val answerIdColIndex = resolveColumnIndex(
+                        headerRow = headerRow,
+                        formatter = formatter,
+                        matchers = listOf("answer_id"),
+                        fallbackIndex = ANSWER_ID_COLUMN_INDEX
                     )
+                    val feedbackColIndex = findOptionalColumnIndex(
+                        headerRow = headerRow,
+                        formatter = formatter,
+                        matchers = listOf("feedback", "ملاحظات")
+                    )
+                    val scoreColIndex = resolveColumnIndex(
+                        headerRow = headerRow,
+                        formatter = formatter,
+                        matchers = listOf("earned score", "الدرجة المستحقة"),
+                        fallbackIndex = headerRow.lastCellNum.toInt().minus(1).takeIf { it >= 0 } ?: SCORE_COLUMN_INDEX
+                    )
+                    val lastRowNum = sheet.lastRowNum
+                    for (r in (headerRowIndex + 1)..lastRowNum) {
+                        val row = sheet.getRow(r) ?: continue
+                        val rawAnswerId = readCellText(row, answerIdColIndex, formatter).trim()
+                        val rawScore = readCellText(row, scoreColIndex, formatter).trim()
+                        val rawFeedback = feedbackColIndex
+                            ?.let { readCellText(row, it, formatter).trim().ifEmpty { null } }
+
+                        if (rawScore.isBlank()) {
+                            if (rawAnswerId.isNotBlank()) {
+                                skippedEmptyRowsCount++
+                            }
+                            continue
+                        }
+
+                        if (parsedRows.size >= MAX_IMPORT_ROWS) {
+                            throw ExamValidationException("error.exam.excel_row_limit_exceeded")
+                        }
+
+                        val parsedAnswerId = parsePositiveLong(rawAnswerId)
+                        parsedRows.add(
+                            ParsedManualGradeRow(
+                                rowNumber = r + 1,
+                                rawAnswerId = rawAnswerId,
+                                answerId = parsedAnswerId,
+                                rawScore = rawScore,
+                                feedback = rawFeedback
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -472,10 +601,15 @@ class ManualGradeExcelService(
                     studentCode = answer?.attempt?.user?.code,
                     studentName = answer?.attempt?.user?.fullName,
                     questionOrder = answer?.attemptQuestion?.questionOrder,
+                    questionType = answer?.question?.questionType,
                     questionText = answer?.question?.questionText?.take(PREVIEW_TEXT_LIMIT),
                     answerPreview = answer?.let { ans ->
                         formatAnswerPreview(ans, previewBlanksByAnswerId[ans.id].orEmpty())
                     },
+                    fileUrl = answer?.fileUrl?.let(examMediaStorageService::toPublicUrl),
+                    fileName = answer?.fileName,
+                    fileMimeType = answer?.fileMimeType,
+                    audioDurationSeconds = answer?.audioDurationSeconds,
                     maxPoints = answer?.attemptQuestion?.scaledPoints,
                     currentEarnedPoints = answer?.earnedPoints,
                     newEarnedPoints = normalizedScore,
@@ -833,10 +967,11 @@ class ManualGradeExcelService(
 
     private fun formatAttachmentLabel(
         item: ManualGradingExportRowProjection,
-        resolvedUrl: String?
+        resolvedUrl: String?,
+        hideStudentIdentity: Boolean
     ): String? {
         if (resolvedUrl.isNullOrBlank()) return null
-        val fileName = item.getFileName()?.trim()
+        val fileName = if (hideStudentIdentity) null else item.getFileName()?.trim()
         val duration = item.getAudioDurationSeconds()
         return buildString {
             if (!fileName.isNullOrEmpty()) {
@@ -871,6 +1006,101 @@ class ManualGradeExcelService(
         return examMediaStorageService.toPublicUrl(answer.fileUrl)?.take(PREVIEW_TEXT_LIMIT)
     }
 
+    private fun writeQuestionHeaderCard(
+        sheet: SXSSFSheet,
+        item: ManualGradingExportRowProjection,
+        lastColIndex: Int,
+        cardLabelStyle: CellStyle,
+        wrapCellStyle: CellStyle,
+        linkCellStyle: CellStyle,
+        creationHelper: CreationHelper
+    ) {
+        val textRow = sheet.createRow(0)
+        textRow.heightInPoints = 32f
+        textRow.createCell(0).apply {
+            setCellValue("نص السؤال (Question Text)")
+            cellStyle = cardLabelStyle
+        }
+        textRow.createCell(1).apply {
+            setCellValue(item.getQuestionText())
+            cellStyle = wrapCellStyle
+        }
+        sheet.addMergedRegion(CellRangeAddress(0, 0, 1, lastColIndex))
+
+        val topicRow = sheet.createRow(1)
+        topicRow.createCell(0).apply {
+            setCellValue("الموضوع / الدرس (Topic / Lesson)")
+            cellStyle = cardLabelStyle
+        }
+        topicRow.createCell(1).apply {
+            setCellValue(formatTopicAndLesson(item))
+            cellStyle = wrapCellStyle
+        }
+        sheet.addMergedRegion(CellRangeAddress(1, 1, 1, lastColIndex))
+
+        val metaRow = sheet.createRow(2)
+        metaRow.createCell(0).apply {
+            setCellValue("نوع السؤال (Question Type)")
+            cellStyle = cardLabelStyle
+        }
+        metaRow.createCell(1).apply {
+            setCellValue(formatQuestionType(item.getQuestionType()))
+            cellStyle = wrapCellStyle
+        }
+        sheet.addMergedRegion(CellRangeAddress(2, 2, 1, 3))
+        metaRow.createCell(4).apply {
+            setCellValue("مستوى الصعوبة (Difficulty)")
+            cellStyle = cardLabelStyle
+        }
+        metaRow.createCell(5).apply {
+            setCellValue(formatDifficulty(item.getDifficulty()))
+            cellStyle = wrapCellStyle
+        }
+        sheet.addMergedRegion(CellRangeAddress(2, 2, 5, lastColIndex))
+
+        val hintRow = sheet.createRow(3)
+        hintRow.createCell(0).apply {
+            setCellValue("تلميح السؤال (Hint)")
+            cellStyle = cardLabelStyle
+        }
+        hintRow.createCell(1).apply {
+            setCellValue(item.getQuestionHint().orEmpty())
+            cellStyle = wrapCellStyle
+        }
+        sheet.addMergedRegion(CellRangeAddress(3, 3, 1, lastColIndex))
+
+        val imageRow = sheet.createRow(4)
+        imageRow.createCell(0).apply {
+            setCellValue("صورة السؤال (Question Image)")
+            cellStyle = cardLabelStyle
+        }
+        val resolvedQuestionImageUrl = examMediaStorageService.toPublicUrl(item.getQuestionImageUrl())
+        writeHyperlinkCell(
+            cell = imageRow.createCell(1),
+            url = resolvedQuestionImageUrl,
+            label = resolvedQuestionImageUrl?.let { "عرض صورة السؤال" },
+            creationHelper = creationHelper,
+            linkStyle = linkCellStyle
+        )
+        sheet.addMergedRegion(CellRangeAddress(4, 4, 1, lastColIndex))
+    }
+
+    private fun findHeaderRowIndex(sheet: Sheet, formatter: DataFormatter): Int? {
+        val maxScan = minOf(sheet.lastRowNum, MAX_HEADER_SCAN_ROW)
+        for (r in 0..maxScan) {
+            val row = sheet.getRow(r) ?: continue
+            val lastCell = row.lastCellNum.toInt()
+            if (lastCell <= 0) continue
+            for (c in 0 until lastCell) {
+                val value = readCellText(row, c, formatter).trim().lowercase()
+                if (value.contains("answer_id")) {
+                    return r
+                }
+            }
+        }
+        return null
+    }
+
     private fun validateWorkbookExamId(
         workbook: Workbook,
         expectedExamId: Long,
@@ -896,13 +1126,13 @@ class ManualGradeExcelService(
     }
 
     companion object {
-        private const val SHEET_NAME = "Manual Grading"
         private const val INSTRUCTIONS_SHEET_NAME = "Instructions"
         private const val META_SHEET_NAME = "_meta"
         private const val META_EXAM_ID_KEY = "exam_id"
+        private const val TABLE_HEADER_ROW_INDEX = 6
+        private const val MAX_HEADER_SCAN_ROW = 20
         private const val ANSWER_ID_COLUMN_INDEX = 0
-        private const val FEEDBACK_COLUMN_INDEX = 18
-        private const val SCORE_COLUMN_INDEX = 19
+        private const val SCORE_COLUMN_INDEX = 12
         private const val MAX_FILE_SIZE_BYTES = 5L * 1024L * 1024L
         private const val MAX_IMPORT_ROWS = 5000
         private const val MAX_EXPORT_ROWS = 50000
