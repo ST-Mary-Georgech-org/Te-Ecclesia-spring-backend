@@ -218,7 +218,7 @@ class ExamDurationAndResourceTrackingIntegrationTest {
 
     @Test
     fun `flexible duration entry window allows resume upload and submit past endAt while blocking new starts`() {
-        val now = Instant.now()
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val created = adminExamService.createExam(
             admin.id,
             CreateExamRequest(
@@ -352,7 +352,7 @@ class ExamDurationAndResourceTrackingIntegrationTest {
 
     @Test
     fun `legacy fixed end exam preserves endAt as effectiveEndAt`() {
-        val now = Instant.now()
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val created = adminExamService.createExam(
             admin.id,
             CreateExamRequest(
@@ -385,7 +385,7 @@ class ExamDurationAndResourceTrackingIntegrationTest {
 
     @Test
     fun `silent resource tracking records live and offline timestamps exposes to admin and excel and hides from student`() {
-        val now = Instant.now()
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val created = adminExamService.createExam(
             admin.id,
             CreateExamRequest(
@@ -546,7 +546,7 @@ class ExamDurationAndResourceTrackingIntegrationTest {
 
     @Test
     fun `createExam validates durationMinutes and resourceUrl`() {
-        val now = Instant.now()
+        val now = Instant.now().truncatedTo(ChronoUnit.MILLIS)
         val baseRequest = CreateExamRequest(
             levelId = level.id,
             defaultTopicId = topicId,

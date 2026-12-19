@@ -77,10 +77,11 @@ class ManualGradeExcelServiceTest {
     )
 
     @Test
-    fun `export generates rtl workbook with answer_id first and earned score last`() {
+    fun `export generates rtl multi-sheet workbook with Instructions first and one tab per question`() {
         val exam = createExam(examType = ExamType.ONLINE)
         val row1 = createExportProjection(
             answerId = 101L,
+            questionId = 10L,
             studentCode = "A00000001",
             studentName = "Mina George",
             questionText = "Explain the liturgy",
@@ -91,6 +92,7 @@ class ManualGradeExcelServiceTest {
         )
         val row2 = createExportProjection(
             answerId = 102L,
+            questionId = 20L,
             studentCode = "A00000002",
             studentName = "Bishoy Hanna",
             questionText = "Record hymn",
@@ -108,6 +110,7 @@ class ManualGradeExcelServiceTest {
 
         val row3 = createExportProjection(
             answerId = 103L,
+            questionId = 30L,
             studentCode = "A00000003",
             studentName = "Mark Nabil",
             questionText = "Lent starts with {{1}} and ends with {{2}}",
@@ -135,35 +138,214 @@ class ManualGradeExcelServiceTest {
             createBlankSelection(103L, 2, "القيامة")
         )
 
-        val bytes = service.exportManualGradingSheet(1L, ManualGradingExportScope.ALL)
+        val bytes = service.exportManualGradingSheet(1L, ManualGradingExportScope.ALL, hideStudentIdentity = false)
 
         WorkbookFactory.create(ByteArrayInputStream(bytes)).use { wb ->
-            val sheet = wb.getSheet("Manual Grading")
-            assertThat(sheet).isNotNull()
-            assertThat(sheet.isRightToLeft).isTrue()
-            assertThat(sheet.getRow(0).getCell(0).stringCellValue).isEqualTo("answer_id")
-            assertThat(sheet.getRow(0).getCell(18).stringCellValue).contains("Feedback")
-            assertThat(sheet.getRow(0).getCell(19).stringCellValue).contains("Earned Score")
-            assertThat(sheet.getRow(1).getCell(0).numericCellValue).isEqualTo(101.0)
-            assertThat(sheet.getRow(1).getCell(6).stringCellValue).isEqualTo("12 دقيقة و 35 ثانية")
-            assertThat(sheet.getRow(1).getCell(10).stringCellValue).contains("Medium")
-            assertThat(sheet.getRow(1).getCell(19).stringCellValue).isEmpty()
-            assertThat(sheet.getRow(2).getCell(0).numericCellValue).isEqualTo(102.0)
-            assertThat(sheet.getRow(2).getCell(10).stringCellValue).contains("Hard")
-            assertThat(sheet.getRow(2).getCell(12).stringCellValue).isEqualTo("Sing clearly")
-            val attachmentCell = sheet.getRow(2).getCell(15)
+            assertThat(wb.getSheetName(0)).isEqualTo("Instructions")
+            val instructionsSheet = wb.getSheetAt(0)
+            assertThat(instructionsSheet.isRightToLeft).isTrue()
+            val firstIndexLink = instructionsSheet.getRow(9).getCell(0)
+            assertThat(firstIndexLink.stringCellValue).isEqualTo("سؤال 1")
+            assertThat(firstIndexLink.hyperlink?.address).isEqualTo("'سؤال 1'!A1")
+            assertThat(instructionsSheet.getRow(9).getCell(5).numericCellValue).isEqualTo(1.0)
+
+            val q1Sheet = wb.getSheet("سؤال 1")
+            assertThat(q1Sheet).isNotNull()
+            assertThat(q1Sheet.isRightToLeft).isTrue()
+            assertThat(q1Sheet.getRow(0).getCell(1).stringCellValue).isEqualTo("Explain the liturgy")
+            assertThat(q1Sheet.getRow(2).getCell(5).stringCellValue).contains("Medium")
+            assertThat(q1Sheet.getRow(6).getCell(0).stringCellValue).isEqualTo("answer_id")
+            assertThat(q1Sheet.getRow(6).getCell(11).stringCellValue).contains("Feedback")
+            assertThat(q1Sheet.getRow(6).getCell(12).stringCellValue).contains("Earned Score")
+            assertThat(q1Sheet.getRow(7).getCell(0).numericCellValue).isEqualTo(101.0)
+            assertThat(q1Sheet.getRow(7).getCell(6).stringCellValue).isEqualTo("12 دقيقة و 35 ثانية")
+            assertThat(q1Sheet.getRow(7).getCell(12).stringCellValue).isEmpty()
+
+            val q2Sheet = wb.getSheet("سؤال 2")
+            assertThat(q2Sheet).isNotNull()
+            assertThat(q2Sheet.getRow(2).getCell(5).stringCellValue).contains("Hard")
+            assertThat(q2Sheet.getRow(3).getCell(1).stringCellValue).isEqualTo("Sing clearly")
+            assertThat(q2Sheet.getRow(7).getCell(0).numericCellValue).isEqualTo(102.0)
+            val attachmentCell = q2Sheet.getRow(7).getCell(8)
             assertThat(attachmentCell.stringCellValue).isEqualTo("hymn.m4a (45s)")
             assertThat(attachmentCell.hyperlink?.address).isEqualTo("https://cdn.example.com/exams/1/submissions/hymn.m4a")
-            assertThat(sheet.getRow(2).getCell(19).numericCellValue).isEqualTo(4.5)
-            assertThat(sheet.getRow(3).getCell(9).stringCellValue).isEqualTo("أكمل الفراغ (Fill in the Blank)")
-            assertThat(sheet.getRow(3).getCell(14).stringCellValue).isEqualTo("(1) الاستعداد\n(2) القيامة")
-            assertThat(wb.getSheet("Instructions")).isNotNull()
+            assertThat(q2Sheet.getRow(7).getCell(12).numericCellValue).isEqualTo(4.5)
+
+            val q3Sheet = wb.getSheet("سؤال 3")
+            assertThat(q3Sheet).isNotNull()
+            assertThat(q3Sheet.getRow(2).getCell(1).stringCellValue).isEqualTo("أكمل الفراغ (Fill in the Blank)")
+            assertThat(q3Sheet.getRow(7).getCell(7).stringCellValue).isEqualTo("(1) الاستعداد\n(2) القيامة")
+
             val metaSheet = wb.getSheet("_meta")
             assertThat(metaSheet).isNotNull()
             assertThat(wb.getSheetVisibility(wb.getSheetIndex(metaSheet))).isEqualTo(SheetVisibility.VERY_HIDDEN)
             assertThat(metaSheet.getRow(0).getCell(0).stringCellValue).isEqualTo("exam_id")
             assertThat(metaSheet.getRow(0).getCell(1).numericCellValue).isEqualTo(1.0)
         }
+    }
+
+    @Test
+    fun `preview reads grades across multiple per-question sheets and skips Instructions`() {
+        val exam = createExam(examType = ExamType.ONLINE)
+        val student = createUser("A00000001", "Mina George")
+        val attempt = createAttempt(exam, student)
+        val answer1 = createAnswer(
+            id = 101L,
+            attempt = attempt,
+            order = 1,
+            maxPoints = BigDecimal("10.00"),
+            status = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earned = null
+        )
+        val answer2 = createAnswer(
+            id = 102L,
+            attempt = attempt,
+            order = 2,
+            maxPoints = BigDecimal("5.00"),
+            status = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earned = null
+        )
+
+        val row1 = createExportProjection(
+            answerId = 101L,
+            questionId = 10L,
+            studentCode = "A00000001",
+            studentName = "Mina George",
+            questionText = "Question 1",
+            answerText = "Answer 1",
+            scaledPoints = BigDecimal("10.00"),
+            gradingStatus = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earnedPoints = null
+        )
+        val row2 = createExportProjection(
+            answerId = 102L,
+            questionId = 20L,
+            studentCode = "A00000001",
+            studentName = "Mina George",
+            questionText = "Question 2",
+            answerText = "Answer 2",
+            scaledPoints = BigDecimal("5.00"),
+            gradingStatus = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earnedPoints = null
+        )
+
+        every { examRepository.findDetailedById(1L) } returns exam
+        every { examMediaStorageService.toPublicUrl(any()) } returns null
+        every {
+            examAnswerRepository.findManualGradingExportRows(
+                examId = 1L,
+                submittedStatus = ExamAttemptStatus.SUBMITTED,
+                statuses = listOf(AnswerGradingStatus.PENDING_MANUAL_REVIEW),
+                autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
+                pageable = any()
+            )
+        } returns PageImpl(listOf(row1, row2))
+        every { examAnswerRepository.findDetailedByIdInAndAttemptExamId(any(), 1L) } returns listOf(answer1, answer2)
+
+        val exportedBytes = service.exportManualGradingSheet(1L, ManualGradingExportScope.PENDING_ONLY, hideStudentIdentity = false)
+        val gradedBytes = WorkbookFactory.create(ByteArrayInputStream(exportedBytes)).use { wb ->
+            wb.getSheet("سؤال 1").getRow(7).getCell(11).setCellValue("Good answer")
+            wb.getSheet("سؤال 1").getRow(7).getCell(12).setCellValue(9.0)
+            wb.getSheet("سؤال 2").getRow(7).getCell(12).setCellValue(4.5)
+            ByteArrayOutputStream().apply { wb.write(this) }.toByteArray()
+        }
+
+        val file = MockMultipartFile(
+            "file",
+            "multi-sheet.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            gradedBytes
+        )
+
+        val preview = service.previewImport(1L, file)
+
+        assertThat(preview.totalRows).isEqualTo(2)
+        assertThat(preview.validCount).isEqualTo(2)
+        assertThat(preview.invalidCount).isEqualTo(0)
+        assertThat(preview.items.map { it.answerId }).containsExactly(101L, 102L).inOrder()
+        assertThat(preview.items[0].newEarnedPoints).isEquivalentAccordingToCompareTo(BigDecimal("9.00"))
+        assertThat(preview.items[0].newFeedback).isEqualTo("Good answer")
+        assertThat(preview.items[1].newEarnedPoints).isEquivalentAccordingToCompareTo(BigDecimal("4.50"))
+    }
+
+    @Test
+    fun `export with hideStudentIdentity omits student code, name, year, masks filename, and preview restores identity`() {
+        val exam = createExam(examType = ExamType.ONLINE)
+        val student = createUser("A00000099", "Mina George")
+        val attempt = createAttempt(exam, student)
+        val answer = createAnswer(
+            id = 201L,
+            attempt = attempt,
+            order = 1,
+            maxPoints = BigDecimal("10.00"),
+            status = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earned = null
+        )
+        val row = createExportProjection(
+            answerId = 201L,
+            questionId = 50L,
+            studentCode = "A00000099",
+            studentName = "Mina George",
+            questionText = "Discuss the Creed",
+            answerText = "Student essay text",
+            fileUrl = "exams/1/submissions/mina_george_hymn.m4a",
+            fileName = "mina_george_hymn.m4a",
+            audioDurationSeconds = 30,
+            scaledPoints = BigDecimal("10.00"),
+            gradingStatus = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            earnedPoints = null
+        )
+
+        every { examRepository.findDetailedById(1L) } returns exam
+        every { examMediaStorageService.toPublicUrl(null) } returns null
+        every { examMediaStorageService.toPublicUrl("exams/1/submissions/mina_george_hymn.m4a") } returns "https://cdn.example.com/exams/1/submissions/mina_george_hymn.m4a"
+        every {
+            examAnswerRepository.findManualGradingExportRowsAnonymous(
+                examId = 1L,
+                submittedStatus = ExamAttemptStatus.SUBMITTED,
+                statuses = listOf(AnswerGradingStatus.PENDING_MANUAL_REVIEW),
+                autoGradedStatus = AnswerGradingStatus.AUTO_GRADED,
+                pageable = any()
+            )
+        } returns PageImpl(listOf(row))
+        every { examAnswerRepository.findDetailedByIdInAndAttemptExamId(any(), 1L) } returns listOf(answer)
+
+        val exportedBytes = service.exportManualGradingSheet(
+            examId = 1L,
+            scope = ManualGradingExportScope.PENDING_ONLY,
+            hideStudentIdentity = true
+        )
+
+        val gradedBytes = WorkbookFactory.create(ByteArrayInputStream(exportedBytes)).use { wb ->
+            val q1 = wb.getSheet("سؤال 1")
+            assertThat(q1).isNotNull()
+            val headerTexts = (0 until q1.getRow(6).lastCellNum.toInt())
+                .map { q1.getRow(6).getCell(it).stringCellValue }
+            assertThat(headerTexts).hasSize(10)
+            assertThat(headerTexts.none { it.contains("Student Code") || it.contains("Student Name") || it.contains("Year") }).isTrue()
+            assertThat(q1.getRow(7).getCell(5).stringCellValue).isEqualTo("فتح المرفق (30s)")
+
+            q1.getRow(7).getCell(8).setCellValue("Great explanation")
+            q1.getRow(7).getCell(9).setCellValue(8.5)
+            ByteArrayOutputStream().apply { wb.write(this) }.toByteArray()
+        }
+
+        val file = MockMultipartFile(
+            "file",
+            "blind.xlsx",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            gradedBytes
+        )
+
+        val preview = service.previewImport(1L, file)
+
+        assertThat(preview.validCount).isEqualTo(1)
+        assertThat(preview.items[0].answerId).isEqualTo(201L)
+        assertThat(preview.items[0].questionType).isEqualTo(QuestionType.ESSAY)
+        assertThat(preview.items[0].studentCode).isEqualTo("A00000099")
+        assertThat(preview.items[0].studentName).contains("Mina George")
+        assertThat(preview.items[0].newEarnedPoints).isEquivalentAccordingToCompareTo(BigDecimal("8.50"))
+        assertThat(preview.items[0].newFeedback).isEqualTo("Great explanation")
     }
 
     @Test
@@ -481,6 +663,7 @@ class ManualGradeExcelServiceTest {
 
     private fun createExportProjection(
         answerId: Long,
+        questionId: Long = 10L,
         studentCode: String?,
         studentName: String,
         questionText: String,
@@ -501,6 +684,7 @@ class ManualGradeExcelServiceTest {
         return object : ManualGradingExportRowProjection {
             override fun getAnswerId(): Long = answerId
             override fun getAttemptId(): UUID = attemptId
+            override fun getQuestionId(): Long = questionId
             override fun getStudentCode(): String? = studentCode
             override fun getStudentName(): String = studentName
             override fun getDeaconsYearName(): String? = "Year 1"
