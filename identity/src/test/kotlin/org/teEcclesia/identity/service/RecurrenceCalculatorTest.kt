@@ -35,6 +35,65 @@ class RecurrenceCalculatorTest {
     }
 
     @Test
+    fun `computeNextRunAt should not skip overnight hourly slots when startDate is null`() {
+        val after = ZonedDateTime.of(2026, 12, 20, 0, 0, 5, 0, cairoZone).toInstant()
+
+        val next = calculator.computeNextRunAt(
+            recurrenceType = NotificationRecurrenceType.HOURLY,
+            intervalValue = 6,
+            sendTime = LocalTime.of(18, 0),
+            daysOfWeek = emptySet(),
+            daysOfMonth = emptySet(),
+            startDate = null,
+            endDate = null,
+            afterInstant = after
+        )
+
+        val expected = ZonedDateTime.of(2026, 12, 20, 6, 0, 0, 0, cairoZone).toInstant()
+        assertEquals(expected, next)
+    }
+
+    @Test
+    fun `computeNextRunAt should advance hourly schedule from previousRunAt across midnight without drift`() {
+        val previousRun = ZonedDateTime.of(2026, 12, 19, 23, 0, 0, 0, cairoZone).toInstant()
+        val after = ZonedDateTime.of(2026, 12, 19, 23, 0, 3, 0, cairoZone).toInstant()
+
+        val next = calculator.computeNextRunAt(
+            recurrenceType = NotificationRecurrenceType.HOURLY,
+            intervalValue = 5,
+            sendTime = LocalTime.of(18, 0),
+            daysOfWeek = emptySet(),
+            daysOfMonth = emptySet(),
+            startDate = null,
+            endDate = null,
+            afterInstant = after,
+            previousRunAt = previousRun
+        )
+
+        val expected = ZonedDateTime.of(2026, 12, 20, 4, 0, 0, 0, cairoZone).toInstant()
+        assertEquals(expected, next)
+    }
+
+    @Test
+    fun `computeNextRunAt should respect future startDate for hourly schedule`() {
+        val after = ZonedDateTime.of(2026, 12, 20, 0, 0, 5, 0, cairoZone).toInstant()
+
+        val next = calculator.computeNextRunAt(
+            recurrenceType = NotificationRecurrenceType.HOURLY,
+            intervalValue = 6,
+            sendTime = LocalTime.of(18, 0),
+            daysOfWeek = emptySet(),
+            daysOfMonth = emptySet(),
+            startDate = LocalDate.of(2026, 12, 20),
+            endDate = null,
+            afterInstant = after
+        )
+
+        val expected = ZonedDateTime.of(2026, 12, 20, 18, 0, 0, 0, cairoZone).toInstant()
+        assertEquals(expected, next)
+    }
+
+    @Test
     fun `computeNextRunAt should compute next daily run respecting interval`() {
         val after = ZonedDateTime.of(2026, 12, 10, 10, 0, 0, 0, cairoZone).toInstant()
 
