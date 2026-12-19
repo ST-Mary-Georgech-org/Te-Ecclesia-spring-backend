@@ -363,9 +363,15 @@ class ExamAutoGraderTest {
                 acceptedAnswers = emptyList(),
                 forcedSubmit = true
             )
-            assertThat(result.gradingStatus).isEqualTo(AnswerGradingStatus.AUTO_GRADED)
-            assertThat(result.isCorrect).isFalse()
-            assertThat(result.earnedPoints).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
+            if (question.isAutoGraded) {
+                assertThat(result.gradingStatus).isEqualTo(AnswerGradingStatus.AUTO_GRADED)
+                assertThat(result.isCorrect).isFalse()
+                assertThat(result.earnedPoints).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
+            } else {
+                assertThat(result.gradingStatus).isEqualTo(AnswerGradingStatus.PENDING_MANUAL_REVIEW)
+                assertThat(result.isCorrect).isNull()
+                assertThat(result.earnedPoints).isNull()
+            }
             assertThat(result.selections).isEmpty()
         }
     }

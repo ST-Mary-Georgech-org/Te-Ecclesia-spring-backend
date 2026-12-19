@@ -48,7 +48,7 @@ class ExamAutoGrader(
     private fun gradeEssay(request: SubmitAnswerRequest, forcedSubmit: Boolean): GradedAnswerResult {
         val text = request.answerText?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (forcedSubmit) {
-                return emptyForcedResult()
+                return emptyManualForcedResult()
             } else {
                 throw ExamValidationException("error.exam.empty_answer_not_allowed")
             }
@@ -76,7 +76,7 @@ class ExamAutoGrader(
     ): GradedAnswerResult {
         val text = request.answerText?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (forcedSubmit) {
-                return emptyForcedResult()
+                return if (question.isAutoGraded) emptyForcedResult() else emptyManualForcedResult()
             } else {
                 throw ExamValidationException("error.exam.empty_answer_not_allowed")
             }
@@ -393,19 +393,19 @@ class ExamAutoGrader(
         }
         if (blankAnswers.size != expectedBlanks.size) {
             if (forcedSubmit) {
-                return emptyForcedResult()
+                return if (question.isAutoGraded) emptyForcedResult() else emptyManualForcedResult()
             }
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
         val byIndex = blankAnswers.associateBy { it.blankIndex }
         if (byIndex.keys != expectedBlanks.toSet()) {
             if (forcedSubmit) {
-                return emptyForcedResult()
+                return if (question.isAutoGraded) emptyForcedResult() else emptyManualForcedResult()
             }
             throw ExamValidationException("error.exam.invalid_answer_format")
         }
         if (forcedSubmit && expectedBlanks.any { byIndex[it]?.text?.trim().isNullOrEmpty() }) {
-            return emptyForcedResult()
+            return if (question.isAutoGraded) emptyForcedResult() else emptyManualForcedResult()
         }
 
         val acceptedByBlank = acceptedAnswers
@@ -492,7 +492,7 @@ class ExamAutoGrader(
     ): GradedAnswerResult {
         val rawPath = request.fileUrl?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (forcedSubmit) {
-                return emptyForcedResult()
+                return emptyManualForcedResult()
             } else {
                 throw ExamValidationException("error.exam.invalid_answer_format")
             }
@@ -549,6 +549,22 @@ class ExamAutoGrader(
             gradingStatus = AnswerGradingStatus.AUTO_GRADED,
             isCorrect = false,
             earnedPoints = BigDecimal.ZERO,
+            selections = emptyList()
+        )
+    }
+
+    private fun emptyManualForcedResult(): GradedAnswerResult {
+        return GradedAnswerResult(
+            answerText = null,
+            selectedBoolean = null,
+            fileUrl = null,
+            fileName = null,
+            fileMimeType = null,
+            fileSizeBytes = null,
+            audioDurationSeconds = null,
+            gradingStatus = AnswerGradingStatus.PENDING_MANUAL_REVIEW,
+            isCorrect = null,
+            earnedPoints = null,
             selections = emptyList()
         )
     }

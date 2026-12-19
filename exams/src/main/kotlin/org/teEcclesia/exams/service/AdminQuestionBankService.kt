@@ -558,8 +558,7 @@ class AdminQuestionBankService(
             QuestionType.SHORT_ANSWER -> {
                 if (request.isAutoGraded) {
                     val hasValidAnswer = request.acceptedAnswers.any { ans ->
-                        ans.blankIndex == 0 &&
-                            ans.acceptedText.isNotBlank() &&
+                        ans.acceptedText.isNotBlank() &&
                             textNormalizer.normalize(
                                 raw = ans.acceptedText.trim(),
                                 caseSensitive = request.caseSensitive,

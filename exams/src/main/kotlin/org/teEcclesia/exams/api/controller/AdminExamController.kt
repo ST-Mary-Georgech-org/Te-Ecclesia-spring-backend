@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.multipart.MultipartFile
+import org.teEcclesia.exams.api.dto.request.ConfirmManualGradeImportRequest
 import org.teEcclesia.exams.api.dto.request.CreateExamRequest
 import org.teEcclesia.exams.api.dto.request.GradeSubmissionRequest
 import org.teEcclesia.exams.api.dto.request.SaveDirectGradesRequest
@@ -33,17 +34,21 @@ import org.teEcclesia.exams.api.dto.response.DeaconsSchoolLevelExamCountResponse
 import org.teEcclesia.exams.api.dto.response.DirectGradeImportPreviewResponse
 import org.teEcclesia.exams.api.dto.response.ExamInsightsResponse
 import org.teEcclesia.exams.api.dto.response.GradebookStudentResponse
+import org.teEcclesia.exams.api.dto.response.ManualGradeImportConfirmResponse
+import org.teEcclesia.exams.api.dto.response.ManualGradeImportPreviewResponse
 import org.teEcclesia.exams.api.dto.response.SaveDirectGradesResponse
 import org.teEcclesia.exams.api.dto.response.TakeExamResponse
 import org.teEcclesia.exams.entity.enums.AdminSubmissionFilterStatus
 import org.teEcclesia.exams.entity.enums.GradebookSortOption
 import org.teEcclesia.exams.entity.enums.GradebookStudentStatus
+import org.teEcclesia.exams.entity.enums.ManualGradingExportScope
 import org.teEcclesia.exams.service.AdminExamService
 import org.teEcclesia.exams.service.DirectGradeExcelImportService
 import org.teEcclesia.exams.service.DirectGradeService
 import org.teEcclesia.exams.service.ExamAuthorizationService
 import org.teEcclesia.exams.service.ExamExcelExportService
 import org.teEcclesia.exams.service.ExamInsightsService
+import org.teEcclesia.exams.service.ManualGradeExcelService
 import java.util.UUID
 
 @RestController
@@ -54,6 +59,7 @@ class AdminExamController(
     private val examAuthorizationService: ExamAuthorizationService,
     private val directGradeService: DirectGradeService,
     private val directGradeExcelImportService: DirectGradeExcelImportService,
+    private val manualGradeExcelService: ManualGradeExcelService,
     private val examInsightsService: ExamInsightsService,
     private val examExcelExportService: ExamExcelExportService
 ) {
@@ -285,6 +291,40 @@ class AdminExamController(
         examAuthorizationService.requireLevelAccess(callerId, levelId)
         val bytes = examExcelExportService.exportLevelExcel(levelId, yearId)
         return excelResponse("level-$levelId-gradebook.xlsx", bytes)
+    }
+
+    @GetMapping("/{examId}/manual-grades/export-excel")
+    fun exportManualGradingExcel(
+        @AuthenticationPrincipal callerId: UUID,
+        @PathVariable examId: Long,
+        @RequestParam(defaultValue = "PENDING_ONLY") scope: ManualGradingExportScope
+    ): ResponseEntity<ByteArray> {
+        examAuthorizationService.requireExamAccess(callerId, examId)
+        val bytes = manualGradeExcelService.exportManualGradingSheet(examId, scope)
+        return excelResponse("exam-$examId-manual-grading.xlsx", bytes)
+    }
+
+    @PostMapping(
+        "/{examId}/manual-grades/import/preview",
+        consumes = [MediaType.MULTIPART_FORM_DATA_VALUE]
+    )
+    fun previewManualGradesExcelImport(
+        @AuthenticationPrincipal callerId: UUID,
+        @PathVariable examId: Long,
+        @RequestParam("file") file: MultipartFile
+    ): ResponseEntity<ManualGradeImportPreviewResponse> {
+        examAuthorizationService.requireExamAccess(callerId, examId)
+        return ResponseEntity.ok(manualGradeExcelService.previewImport(examId, file))
+    }
+
+    @PostMapping("/{examId}/manual-grades/import/confirm")
+    fun confirmManualGradesExcelImport(
+        @AuthenticationPrincipal callerId: UUID,
+        @PathVariable examId: Long,
+        @Valid @RequestBody request: ConfirmManualGradeImportRequest
+    ): ResponseEntity<ManualGradeImportConfirmResponse> {
+        examAuthorizationService.requireExamAccess(callerId, examId)
+        return ResponseEntity.ok(manualGradeExcelService.confirmImport(callerId, examId, request))
     }
 
     private fun excelResponse(filename: String, bytes: ByteArray): ResponseEntity<ByteArray> {

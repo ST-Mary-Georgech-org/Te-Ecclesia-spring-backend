@@ -511,14 +511,28 @@ class ExamDurationAndResourceTrackingIntegrationTest {
         WorkbookFactory.create(ByteArrayInputStream(excelBytes)).use { wb ->
             val sheet = wb.getSheet("Gradebook")
             val headerRow = sheet.getRow(0)
-            assertThat(headerRow.getCell(13).stringCellValue).isEqualTo("فتح الرابط (Link Opened)")
-            assertThat(headerRow.getCell(14).stringCellValue).isEqualTo("نسخ الرابط (Link Copied)")
+            assertThat(headerRow.getCell(10).stringCellValue).isEqualTo("وقت فتح الامتحان (Started At)")
+            assertThat(headerRow.getCell(11).stringCellValue).isEqualTo("وقت التسليم (Submitted At)")
+            assertThat(headerRow.getCell(12).stringCellValue).isEqualTo("الوقت المنقضي (Duration)")
+            assertThat(headerRow.getCell(13).stringCellValue).isEqualTo("تاريخ التصحيح/الرصد (Graded At)")
+            assertThat(headerRow.getCell(16).stringCellValue).isEqualTo("فتح الرابط (Link Opened)")
+            assertThat(headerRow.getCell(17).stringCellValue).isEqualTo("نسخ الرابط (Link Copied)")
 
             val studentARow = (1..sheet.lastRowNum)
                 .map { sheet.getRow(it) }
-                .first { it.getCell(2).stringCellValue == studentA.displayName }
-            assertThat(studentARow.getCell(13).stringCellValue).startsWith("✓ (")
-            assertThat(studentARow.getCell(14).stringCellValue).startsWith("✓ (")
+                .first { it.getCell(2).stringCellValue == studentA.fullName }
+            assertThat(studentARow.getCell(10).stringCellValue).isNotEmpty()
+            assertThat(studentARow.getCell(11).stringCellValue).isNotEmpty()
+            assertThat(studentARow.getCell(12).stringCellValue).isNotEmpty()
+            assertThat(studentARow.getCell(16).stringCellValue).startsWith("✓ (")
+            assertThat(studentARow.getCell(17).stringCellValue).startsWith("✓ (")
+
+            val studentCRow = (1..sheet.lastRowNum)
+                .map { sheet.getRow(it) }
+                .first { it.getCell(2).stringCellValue == studentC.fullName }
+            assertThat(studentCRow.getCell(10).stringCellValue).isEmpty()
+            assertThat(studentCRow.getCell(11).stringCellValue).isEmpty()
+            assertThat(studentCRow.getCell(12).stringCellValue).isEmpty()
         }
 
         examResultReleaseService.publishResults(

@@ -214,6 +214,7 @@ class ExamInsightsService(
                 percentage = percentage,
                 passed = passed,
                 graderNotes = row.getGraderNotes(),
+                startedAt = row.getStartedAt(),
                 submittedAt = row.getSubmittedAt(),
                 gradedAt = row.getGradedAt(),
                 gradedByName = row.getGradedByName(),

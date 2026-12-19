@@ -34,6 +34,7 @@ import org.teEcclesia.exams.entity.enums.ExamSubmissionReason
 import org.teEcclesia.exams.entity.enums.GradingActionType
 import org.teEcclesia.exams.entity.enums.QuestionDifficulty
 import org.teEcclesia.exams.entity.enums.QuestionType
+import org.teEcclesia.exams.entity.enums.SubmissionGradingStatus
 import org.teEcclesia.exams.exception.ExamAlreadySubmittedException
 import org.teEcclesia.exams.exception.ExamValidationException
 import org.teEcclesia.exams.repository.ExamAnswerRepository
@@ -333,12 +334,14 @@ class StudentExamServiceTest {
         assertThat(response.attemptId).isEqualTo(attempt.id)
         assertThat(savedAnswersSlot.captured).hasSize(2)
         assertThat(savedAnswersSlot.captured[0].earnedPoints).isEquivalentAccordingToCompareTo(BigDecimal("10.00"))
-        assertThat(savedAnswersSlot.captured[1].gradingStatus).isEqualTo(AnswerGradingStatus.AUTO_GRADED)
-        assertThat(savedAnswersSlot.captured[1].earnedPoints).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
-        assertThat(savedAttemptSlot.captured.totalScore).isEquivalentAccordingToCompareTo(BigDecimal("10.00"))
+        assertThat(savedAnswersSlot.captured[1].gradingStatus).isEqualTo(AnswerGradingStatus.PENDING_MANUAL_REVIEW)
+        assertThat(savedAnswersSlot.captured[1].earnedPoints).isNull()
+        assertThat(savedAttemptSlot.captured.gradingStatus).isEqualTo(SubmissionGradingStatus.PENDING_MANUAL_REVIEW)
+        assertThat(savedAttemptSlot.captured.autoGradedScore).isEquivalentAccordingToCompareTo(BigDecimal("10.00"))
+        assertThat(savedAttemptSlot.captured.totalScore).isNull()
         assertThat(savedAttemptSlot.captured.submissionReason).isEqualTo(ExamSubmissionReason.REPEATED_BACKGROUNDING)
         assertThat(savedLogSlot.captured.actionType).isEqualTo(GradingActionType.AUTO_GRADED)
-        assertThat(savedLogItemsSlot.captured).hasSize(2)
+        assertThat(savedLogItemsSlot.captured).hasSize(1)
     }
 
     @Test

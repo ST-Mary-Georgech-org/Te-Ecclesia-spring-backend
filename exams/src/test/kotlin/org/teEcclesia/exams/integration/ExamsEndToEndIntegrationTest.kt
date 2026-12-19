@@ -540,7 +540,9 @@ class ExamsEndToEndIntegrationTest {
             )
         )
         val forcedDetail = adminExamService.getSubmissionDetail(createdExam.id, forcedRes.attemptId)
-        assertThat(forcedDetail.totalScore).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
+        assertThat(forcedDetail.gradingStatus).isEqualTo(SubmissionGradingStatus.PENDING_MANUAL_REVIEW)
+        assertThat(forcedDetail.autoGradedScore).isEquivalentAccordingToCompareTo(BigDecimal.ZERO)
+        assertThat(forcedDetail.totalScore).isNull()
         assertThat(forcedDetail.submissionReason).isEqualTo(ExamSubmissionReason.USER_BACK_EXIT)
 
         val allActivePage = adminExamService.getExamSubmissions(

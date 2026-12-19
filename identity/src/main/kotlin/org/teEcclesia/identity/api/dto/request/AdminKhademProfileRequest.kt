@@ -1,11 +1,9 @@
 package org.teEcclesia.identity.api.dto.request
 
 data class AdminKhademProfileRequest(
-    val canApproveRequests: Boolean? = false,
-    val responsibleStageIds: List<Long>? = emptyList(),
-    val responsibleYearIds: List<Long>? = emptyList(),
-    val canManageExams: Boolean?,
-    val canManageMaterials: Boolean? = null,
-    val canManageAllExamLevels: Boolean?,
-    val responsibleDeaconsSchoolLevelIds: List<Long>?
+    val canManageExams: Boolean,
+    // TODO: Make canManageMaterials non-nullable once mobile versions prior to adding it are retired.
+    val canManageMaterials: Boolean?,
+    val canManageAllExamLevels: Boolean,
+    val responsibleDeaconsSchoolLevelIds: List<Long>
 )

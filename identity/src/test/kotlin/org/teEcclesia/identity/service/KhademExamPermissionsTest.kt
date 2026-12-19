@@ -18,6 +18,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.teEcclesia.events.publisher.TeEcclesiaEventPublisher
 import org.teEcclesia.identity.api.dto.request.AdminKhademProfileRequest
 import org.teEcclesia.identity.api.dto.request.ApproveUserRequest
+import org.teEcclesia.identity.api.dto.request.KhademProfileRequest
 import org.teEcclesia.identity.api.dto.request.RegisterRequest
 import org.teEcclesia.identity.entity.KhademProfile
 import org.teEcclesia.identity.entity.User
@@ -26,6 +27,7 @@ import org.teEcclesia.identity.entity.enums.UserRole
 import org.teEcclesia.identity.entity.enums.UserStatus
 import org.teEcclesia.identity.entity.lookups.DeaconsSchoolLevel
 import org.teEcclesia.identity.entity.lookups.EducationalStage
+import org.teEcclesia.identity.entity.lookups.EducationalYear
 import org.teEcclesia.identity.repository.AreaRepository
 import org.teEcclesia.identity.repository.DeaconsSchoolLevelRepository
 import org.teEcclesia.identity.repository.DeaconsSchoolRecordRepository
@@ -93,17 +95,73 @@ class KhademExamPermissionsTest {
     }
 
     @Test
-    fun `AdminKhademProfileRequest deserializes omitted exam permission fields as null`() {
+    fun `AdminKhademProfileRequest deserializes omitted canManageMaterials as null`() {
         val mapper = ObjectMapper().registerKotlinModule()
-        val legacyJson = """{"canApproveRequests":true,"responsibleStageIds":[1],"responsibleYearIds":[]}"""
+        val legacyJson = """{"canManageExams":true,"canManageAllExamLevels":true,"responsibleDeaconsSchoolLevelIds":[]}"""
 
         val request = mapper.readValue(legacyJson, AdminKhademProfileRequest::class.java)
 
-        assertThat(request.canApproveRequests).isTrue()
-        assertThat(request.responsibleStageIds).containsExactly(1L)
-        assertThat(request.canManageExams).isNull()
-        assertThat(request.canManageAllExamLevels).isNull()
-        assertThat(request.responsibleDeaconsSchoolLevelIds).isNull()
+        assertThat(request.canManageExams).isTrue()
+        assertThat(request.canManageMaterials).isNull()
+        assertThat(request.canManageAllExamLevels).isTrue()
+        assertThat(request.responsibleDeaconsSchoolLevelIds).isEmpty()
+    }
+
+    @Test
+    fun `admin updating both khademProfile and adminKhademProfile preserves approval and responsible stages and years`() {
+        val adminId = UUID.randomUUID()
+        val stage1 = EducationalStage(id = 1L, nameAr = "ابتدائي", nameEn = "Primary")
+        val stage2 = EducationalStage(id = 2L, nameAr = "إعدادي", nameEn = "Prep")
+        val year7 = EducationalYear(id = 7L, nameAr = "السنة الرابعة", nameEn = "Year 4", stage = stage1, whatsAppLink = null)
+        val target = buildKhademUser(
+            stage = stage1,
+            canManageExams = false,
+            canManageAllExamLevels = false,
+            levels = emptyList(),
+            canApproveRequests = false,
+            responsibleStages = emptyList()
+        )
+
+        setAuthRole(adminId, UserRole.ADMIN)
+        every { userRepository.findProfileById(target.id) } returns target
+        every { educationalStageRepository.findById(2L) } returns Optional.of(stage2)
+        every { educationalYearRepository.findById(7L) } returns Optional.of(year7)
+        every { educationalStageRepository.findAllById(listOf(1L, 2L)) } returns listOf(stage1, stage2)
+        every { educationalYearRepository.findAllById(listOf(7L)) } returns listOf(year7)
+        val savedSlot = slot<User>()
+        every { userRepository.save(capture(savedSlot)) } answers { savedSlot.captured }
+
+        val request = ApproveUserRequest(
+            updateProfileData = buildRegisterRequest(
+                user = target,
+                khademProfile = KhademProfileRequest(
+                    educationalStageId = 2L,
+                    educationalYearId = 7L,
+                    canApproveRequests = true,
+                    responsibleStageIds = listOf(1L, 2L),
+                    responsibleYearIds = listOf(7L)
+                ),
+                adminKhademProfile = AdminKhademProfileRequest(
+                    canManageExams = true,
+                    canManageMaterials = true,
+                    canManageAllExamLevels = true,
+                    responsibleDeaconsSchoolLevelIds = emptyList()
+                )
+            )
+        )
+
+        userService.updateUserByAdminOrKhadem(adminId, target.id, request)
+
+        val savedKhadem = savedSlot.captured.khademProfile
+        assertThat(savedKhadem?.educationalStage).isEqualTo(stage2)
+        assertThat(savedKhadem?.educationalYear).isEqualTo(year7)
+        assertThat(savedKhadem?.canApproveRequests).isTrue()
+        assertThat(savedKhadem?.responsibleStages).containsExactly(stage1, stage2)
+        assertThat(savedKhadem?.responsibleYears).containsExactly(year7)
+        assertThat(savedKhadem?.canManageExams).isTrue()
+        assertThat(savedKhadem?.canManageMaterials).isTrue()
+        assertThat(savedKhadem?.canManageAllExamLevels).isTrue()
+        assertThat(savedKhadem?.responsibleDeaconsSchoolLevels).isEmpty()
     }
 
     @Test
@@ -127,12 +185,10 @@ class KhademExamPermissionsTest {
 
         val request = ApproveUserRequest(
             updateProfileData = buildRegisterRequest(
-                target,
-                AdminKhademProfileRequest(
-                    canApproveRequests = false,
-                    responsibleStageIds = emptyList(),
-                    responsibleYearIds = emptyList(),
+                user = target,
+                adminKhademProfile = AdminKhademProfileRequest(
                     canManageExams = true,
+                    canManageMaterials = false,
                     canManageAllExamLevels = false,
                     responsibleDeaconsSchoolLevelIds = listOf(10L, 20L)
                 )
@@ -144,37 +200,40 @@ class KhademExamPermissionsTest {
         verify(exactly = 1) { deaconsSchoolLevelRepository.findAllById(listOf(10L, 20L)) }
         val savedKhadem = savedSlot.captured.khademProfile
         assertThat(savedKhadem?.canManageExams).isTrue()
+        assertThat(savedKhadem?.canManageMaterials).isFalse()
         assertThat(savedKhadem?.canManageAllExamLevels).isFalse()
         assertThat(savedKhadem?.responsibleDeaconsSchoolLevels).containsExactly(level1, level2)
     }
 
     @Test
-    fun `admin omitting exam permission fields preserves existing DB values`() {
+    fun `admin omitting canManageMaterials preserves existing DB value`() {
         val adminId = UUID.randomUUID()
         val stage = EducationalStage(id = 1L, nameAr = "ابتدائي", nameEn = "Primary")
         val existingLevel = DeaconsSchoolLevel(id = 10L, name = "Level 1")
         val target = buildKhademUser(
             stage = stage,
             canManageExams = true,
+            canManageMaterials = true,
             canManageAllExamLevels = false,
-            levels = listOf(existingLevel)
+            levels = listOf(existingLevel),
+            canApproveRequests = true,
+            responsibleStages = listOf(stage)
         )
 
         setAuthRole(adminId, UserRole.ADMIN)
         every { userRepository.findProfileById(target.id) } returns target
+        every { deaconsSchoolLevelRepository.findAllById(listOf(10L)) } returns listOf(existingLevel)
         val savedSlot = slot<User>()
         every { userRepository.save(capture(savedSlot)) } answers { savedSlot.captured }
 
         val request = ApproveUserRequest(
             updateProfileData = buildRegisterRequest(
-                target,
-                AdminKhademProfileRequest(
-                    canApproveRequests = true,
-                    responsibleStageIds = emptyList(),
-                    responsibleYearIds = emptyList(),
-                    canManageExams = null,
-                    canManageAllExamLevels = null,
-                    responsibleDeaconsSchoolLevelIds = null
+                user = target,
+                adminKhademProfile = AdminKhademProfileRequest(
+                    canManageExams = true,
+                    canManageMaterials = null,
+                    canManageAllExamLevels = false,
+                    responsibleDeaconsSchoolLevelIds = listOf(10L)
                 )
             )
         )
@@ -183,7 +242,9 @@ class KhademExamPermissionsTest {
 
         val savedKhadem = savedSlot.captured.khademProfile
         assertThat(savedKhadem?.canApproveRequests).isTrue()
+        assertThat(savedKhadem?.responsibleStages).containsExactly(stage)
         assertThat(savedKhadem?.canManageExams).isTrue()
+        assertThat(savedKhadem?.canManageMaterials).isTrue()
         assertThat(savedKhadem?.canManageAllExamLevels).isFalse()
         assertThat(savedKhadem?.responsibleDeaconsSchoolLevels).containsExactly(existingLevel)
     }
@@ -204,12 +265,10 @@ class KhademExamPermissionsTest {
 
         val request = ApproveUserRequest(
             updateProfileData = buildRegisterRequest(
-                target,
-                AdminKhademProfileRequest(
-                    canApproveRequests = false,
-                    responsibleStageIds = emptyList(),
-                    responsibleYearIds = emptyList(),
+                user = target,
+                adminKhademProfile = AdminKhademProfileRequest(
                     canManageExams = true,
+                    canManageMaterials = false,
                     canManageAllExamLevels = false,
                     responsibleDeaconsSchoolLevelIds = emptyList()
                 )
@@ -251,12 +310,10 @@ class KhademExamPermissionsTest {
         val request = ApproveUserRequest(
             customCode = "K12345678",
             updateProfileData = buildRegisterRequest(
-                target,
-                AdminKhademProfileRequest(
-                    canApproveRequests = false,
-                    responsibleStageIds = emptyList(),
-                    responsibleYearIds = emptyList(),
+                user = target,
+                adminKhademProfile = AdminKhademProfileRequest(
                     canManageExams = true,
+                    canManageMaterials = true,
                     canManageAllExamLevels = true,
                     responsibleDeaconsSchoolLevelIds = listOf(10L)
                 )
@@ -271,6 +328,7 @@ class KhademExamPermissionsTest {
 
         val savedKhadem = savedSlot.captured.khademProfile
         assertThat(savedKhadem?.canManageExams).isFalse()
+        assertThat(savedKhadem?.canManageMaterials).isFalse()
         assertThat(savedKhadem?.canManageAllExamLevels).isFalse()
         assertThat(savedKhadem?.responsibleDeaconsSchoolLevels).isEmpty()
     }
@@ -288,6 +346,7 @@ class KhademExamPermissionsTest {
         canManageExams: Boolean,
         canManageAllExamLevels: Boolean,
         levels: List<DeaconsSchoolLevel>,
+        canManageMaterials: Boolean = false,
         canApproveRequests: Boolean = false,
         responsibleStages: List<EducationalStage> = emptyList(),
         status: UserStatus = UserStatus.APPROVED
@@ -322,13 +381,18 @@ class KhademExamPermissionsTest {
             canApproveRequests = canApproveRequests,
             responsibleStages = responsibleStages,
             canManageExams = canManageExams,
+            canManageMaterials = canManageMaterials,
             canManageAllExamLevels = canManageAllExamLevels,
             responsibleDeaconsSchoolLevels = levels
         )
         return user.copy(khademProfile = profile)
     }
 
-    private fun buildRegisterRequest(user: User, adminKhademProfile: AdminKhademProfileRequest): RegisterRequest {
+    private fun buildRegisterRequest(
+        user: User,
+        khademProfile: KhademProfileRequest? = null,
+        adminKhademProfile: AdminKhademProfileRequest? = null
+    ): RegisterRequest {
         return RegisterRequest(
             firstName = user.firstName,
             secondName = user.secondName,
@@ -343,6 +407,7 @@ class KhademExamPermissionsTest {
             floor = user.floor,
             specialMark = user.specialMark,
             role = user.role,
+            khademProfile = khademProfile,
             adminKhademProfile = adminKhademProfile
         )
     }
