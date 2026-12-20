@@ -1,7 +1,6 @@
 package org.teEcclesia.materials.service
 
 import org.springframework.data.domain.PageRequest
-import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import org.teEcclesia.materials.entity.MaterialActivityLog
@@ -18,7 +17,11 @@ class MaterialSchedulerService(
     private val materialAdminService: MaterialAdminService
 ) {
 
-    @Scheduled(fixedDelay = 60_000L)
+    @Transactional(readOnly = true)
+    fun findEarliestScheduledPublishAt(): Instant? {
+        return materialRepository.findEarliestScheduledPublishAt(MaterialStatus.SCHEDULED)
+    }
+
     @Transactional
     fun publishDueScheduledMaterials() {
         val now = Instant.now()

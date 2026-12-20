@@ -67,11 +67,11 @@
 
 ### `:materials`
 - **Controllers**: `AdminMaterialController`, `AdminMaterialStorageController`, `StudentMaterialController`.
-- **Services**: `MaterialAdminService`, `MaterialStudentService`, `MaterialInsightsService`, `MaterialSchedulerService`, `MaterialStorageQuotaService`, `MaterialAuthorizationService`.
+- **Services**: `MaterialAdminService`, `MaterialStudentService`, `MaterialInsightsService`, `MaterialSchedulerService`, `MaterialScheduleDispatcher`, `MaterialStorageQuotaService`, `MaterialAuthorizationService`.
 
 ### `:identity`
 - **Controllers**: `AuthController`, `UserController`, `ProfileController`, `AccountDeletionController`, `LookupController`, `ManageLookupController`, `SystemSettingController`, `AttendanceController`, `AdminNotificationController`, `AdminScheduledNotificationController`, `InternalAuthController`, `DevImpersonationController`.
-- **Services**: `AuthService`, `UserService`, `AccountDeletionService`, `LookupService`, `ManageLookupService`, `ParentProfileService`, `SystemSettingService`, `AttendanceService`, `AttendanceExcelExportService`, `AdminNotificationService`, `ScheduledNotificationService`, `EmailService`.
+- **Services**: `AuthService`, `UserService`, `AccountDeletionService`, `LookupService`, `ManageLookupService`, `ParentProfileService`, `SystemSettingService`, `AttendanceService`, `AttendanceExcelExportService`, `AdminNotificationService`, `ScheduledNotificationService`, `ScheduledNotificationDispatcher`, `EmailService`.
 
 ### `:notifications`, `:storage`, `:audit`
 - `NotificationController` / `NotificationService` / `PushNotificationService`

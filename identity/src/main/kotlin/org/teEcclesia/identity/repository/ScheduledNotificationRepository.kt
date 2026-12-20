@@ -32,6 +32,16 @@ interface ScheduledNotificationRepository : JpaRepository<ScheduledNotification,
         pageable: Pageable
     ): Page<Long>
 
+    @Query(
+        """
+            SELECT MIN(sn.nextRunAt)
+            FROM ScheduledNotification sn
+            WHERE sn.active = true
+              AND sn.nextRunAt IS NOT NULL
+        """
+    )
+    fun findEarliestNextRunAt(): Instant?
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT sn FROM ScheduledNotification sn WHERE sn.id = :id")
     fun findByIdForUpdate(@Param("id") id: Long): ScheduledNotification?

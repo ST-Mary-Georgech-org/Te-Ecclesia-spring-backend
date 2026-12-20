@@ -7,6 +7,7 @@ import io.mockk.slot
 import io.mockk.verify
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.mock.web.MockMultipartFile
 import org.teEcclesia.events.notifications.UserNotificationsEvent
 import org.teEcclesia.events.publisher.TeEcclesiaEventPublisher
@@ -73,6 +74,7 @@ class MaterialAdminServiceTest {
     private val questionTopicLessonRepository = mockk<QuestionTopicLessonRepository>()
     private val examRepository = mockk<ExamRepository>()
     private val eventPublisher = mockk<TeEcclesiaEventPublisher>(relaxed = true)
+    private val applicationEventPublisher = mockk<ApplicationEventPublisher>(relaxed = true)
 
     private val service = MaterialAdminService(
         materialRepository = materialRepository,
@@ -88,7 +90,8 @@ class MaterialAdminServiceTest {
         questionTopicRepository = questionTopicRepository,
         questionTopicLessonRepository = questionTopicLessonRepository,
         examRepository = examRepository,
-        eventPublisher = eventPublisher
+        eventPublisher = eventPublisher,
+        applicationEventPublisher = applicationEventPublisher
     )
 
     @Test

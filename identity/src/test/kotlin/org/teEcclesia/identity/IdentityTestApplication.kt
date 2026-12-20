@@ -20,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.boot.SpringBootConfiguration
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration
 import org.springframework.boot.persistence.autoconfigure.EntityScan
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.annotation.Bean
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity
@@ -277,6 +278,7 @@ class IdentityTestApplication {
         educationalStageRepository: EducationalStageRepository,
         adminNotificationService: AdminNotificationService,
         recurrenceCalculator: RecurrenceCalculator,
+        applicationEventPublisher: ApplicationEventPublisher,
         platformTransactionManager: PlatformTransactionManager
     ): ScheduledNotificationService {
         return ScheduledNotificationService(
@@ -284,6 +286,7 @@ class IdentityTestApplication {
             educationalStageRepository = educationalStageRepository,
             adminNotificationService = adminNotificationService,
             recurrenceCalculator = recurrenceCalculator,
+            applicationEventPublisher = applicationEventPublisher,
             platformTransactionManager = platformTransactionManager,
             cdnEndpoint = "https://cdn.test",
             profileImageDirectory = "profile"

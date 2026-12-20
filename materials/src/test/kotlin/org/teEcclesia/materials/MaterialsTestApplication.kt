@@ -8,6 +8,7 @@ import org.springframework.boot.persistence.autoconfigure.EntityScan
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.ComponentScan
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories
+import org.springframework.scheduling.TaskScheduler
 import org.teEcclesia.events.publisher.TeEcclesiaEventPublisher
 import org.teEcclesia.storage.service.MaterialMediaStorageService
 
@@ -30,6 +31,11 @@ class MaterialsTestApplication {
 
     @Bean
     fun teEcclesiaEventPublisher(): TeEcclesiaEventPublisher {
+        return mockk(relaxed = true)
+    }
+
+    @Bean
+    fun taskScheduler(): TaskScheduler {
         return mockk(relaxed = true)
     }
 }

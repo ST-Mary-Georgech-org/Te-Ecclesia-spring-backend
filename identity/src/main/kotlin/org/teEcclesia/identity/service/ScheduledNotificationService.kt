@@ -2,6 +2,7 @@ package org.teEcclesia.identity.service
 
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.context.i18n.LocaleContextHolder
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.PageRequest
@@ -32,6 +33,7 @@ class ScheduledNotificationService(
     private val educationalStageRepository: EducationalStageRepository,
     private val adminNotificationService: AdminNotificationService,
     private val recurrenceCalculator: RecurrenceCalculator,
+    private val applicationEventPublisher: ApplicationEventPublisher,
     platformTransactionManager: PlatformTransactionManager,
     @param:Value("\${storage.teEcclesia.cdn-endpoint}") private val cdnEndpoint: String,
     @param:Value("\${identity.resources.profile-image-directory}") private val profileImageDirectory: String
@@ -136,6 +138,7 @@ class ScheduledNotificationService(
                 updatedAt = now
             )
         )
+        applicationEventPublisher.publishEvent(ScheduledNotificationChangedEvent)
         return toDetailResponse(saved)
     }
 
@@ -197,6 +200,7 @@ class ScheduledNotificationService(
                 updatedAt = now
             )
         )
+        applicationEventPublisher.publishEvent(ScheduledNotificationChangedEvent)
         return toDetailResponse(updated)
     }
 
@@ -227,6 +231,7 @@ class ScheduledNotificationService(
                 updatedAt = now
             )
         )
+        applicationEventPublisher.publishEvent(ScheduledNotificationChangedEvent)
 
         val stageName = resolveStageName(updated.educationalStageId)
         return toSummaryResponse(
@@ -242,20 +247,29 @@ class ScheduledNotificationService(
             throw ResourceNotFoundException("error.scheduled_notification.not_found")
         }
         scheduledNotificationRepository.deleteById(id)
+        applicationEventPublisher.publishEvent(ScheduledNotificationChangedEvent)
     }
 
-    fun processDueNotifications() {
+    @Transactional(readOnly = true)
+    fun findEarliestNextRunAt(): Instant? {
+        return scheduledNotificationRepository.findEarliestNextRunAt()
+    }
+
+    fun processDueNotifications(): Boolean {
         val now = Instant.now()
         val dueIds = scheduledNotificationRepository.findDueIds(now, PageRequest.of(0, 50)).content
+        var allSucceeded = true
         for (scheduleId in dueIds) {
             try {
                 transactionTemplate.executeWithoutResult {
                     processSingleDueSchedule(scheduleId, now)
                 }
             } catch (e: Exception) {
+                allSucceeded = false
                 log.error("Failed to process scheduled notification id=$scheduleId: ${e.message}", e)
             }
         }
+        return allSucceeded
     }
 
     private fun processSingleDueSchedule(scheduleId: Long, now: Instant) {
