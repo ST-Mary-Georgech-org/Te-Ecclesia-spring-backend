@@ -1,0 +1,3 @@
+package org.teEcclesia.identity.service
+
+object ScheduledNotificationChangedEvent

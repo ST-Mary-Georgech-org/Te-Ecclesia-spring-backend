@@ -1,5 +1,6 @@
 package org.teEcclesia.materials.service
 
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.data.domain.Page
 import org.springframework.data.domain.Pageable
 import org.springframework.stereotype.Service
@@ -75,7 +76,8 @@ class MaterialAdminService(
     private val questionTopicRepository: QuestionTopicRepository,
     private val questionTopicLessonRepository: QuestionTopicLessonRepository,
     private val examRepository: ExamRepository,
-    private val eventPublisher: TeEcclesiaEventPublisher
+    private val eventPublisher: TeEcclesiaEventPublisher,
+    private val applicationEventPublisher: ApplicationEventPublisher
 ) {
 
     @Transactional
@@ -399,6 +401,10 @@ class MaterialAdminService(
         materialRepository.deleteById(materialId)
         materialRepository.flush()
 
+        if (material.status == MaterialStatus.SCHEDULED) {
+            applicationEventPublisher.publishEvent(MaterialScheduleChangedEvent)
+        }
+
         if (pathsToDelete.isNotEmpty()) {
             deleteFromR2AfterCommit(pathsToDelete)
         }
@@ -433,6 +439,9 @@ class MaterialAdminService(
         }
 
         logActivity(updated, callerId, MaterialActivityAction.PUBLISHED, null)
+        if (material.status == MaterialStatus.SCHEDULED) {
+            applicationEventPublisher.publishEvent(MaterialScheduleChangedEvent)
+        }
         val attachments = materialAttachmentRepository.findAllByMaterialIdOrderByDisplayOrderAscIdAsc(materialId)
         return updated.toAdminResponse(attachments, materialMediaStorageService)
     }
@@ -484,6 +493,7 @@ class MaterialAdminService(
         )
 
         logActivity(updated, callerId, MaterialActivityAction.SCHEDULED, request.scheduledPublishAt.toString())
+        applicationEventPublisher.publishEvent(MaterialScheduleChangedEvent)
         val attachments = materialAttachmentRepository.findAllByMaterialIdOrderByDisplayOrderAscIdAsc(materialId)
         return updated.toAdminResponse(attachments, materialMediaStorageService)
     }
@@ -504,6 +514,9 @@ class MaterialAdminService(
         )
 
         logActivity(updated, callerId, MaterialActivityAction.UNPUBLISHED, null)
+        if (material.status == MaterialStatus.SCHEDULED) {
+            applicationEventPublisher.publishEvent(MaterialScheduleChangedEvent)
+        }
         val attachments = materialAttachmentRepository.findAllByMaterialIdOrderByDisplayOrderAscIdAsc(materialId)
         return updated.toAdminResponse(attachments, materialMediaStorageService)
     }
@@ -526,6 +539,9 @@ class MaterialAdminService(
         )
 
         logActivity(updated, callerId, MaterialActivityAction.ARCHIVED, null)
+        if (material.status == MaterialStatus.SCHEDULED) {
+            applicationEventPublisher.publishEvent(MaterialScheduleChangedEvent)
+        }
         val attachments = materialAttachmentRepository.findAllByMaterialIdOrderByDisplayOrderAscIdAsc(materialId)
         return updated.toAdminResponse(attachments, materialMediaStorageService)
     }

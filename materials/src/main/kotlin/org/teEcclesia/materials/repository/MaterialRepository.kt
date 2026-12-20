@@ -249,6 +249,16 @@ interface MaterialRepository : JpaRepository<Material, Long> {
     ): Page<Material>
 
     @Query("""
+        SELECT MIN(m.scheduledPublishAt)
+        FROM Material m
+        WHERE m.status = :scheduledStatus
+        AND m.scheduledPublishAt IS NOT NULL
+    """)
+    fun findEarliestScheduledPublishAt(
+        @Param("scheduledStatus") scheduledStatus: MaterialStatus
+    ): Instant?
+
+    @Query("""
         SELECT u.id
         FROM User u
         WHERE u.deleted = false
